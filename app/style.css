@@ -99,5 +99,4 @@ button.main:not(:disabled)::after,button[aria-pressed=true]::after{content:"";po
 .scale u{animation:wobble 1.8s ease-in-out infinite}@keyframes wobble{50%{transform:scaleY(1.35)}}
 @supports(animation-timeline:view()){.read p{animation:rise linear backwards;animation-timeline:view();animation-range:entry 0% entry 100%}@keyframes rise{from{opacity:.2;transform:translateY(40px)}}}
 .calm *,.calm *::before,.calm *::after{animation:none!important;transition:none!important}.calm :is(.hold .stage::before,.floor,main::before,.ring::after,#sky){display:none}
-.switch{display:flex;justify-content:flex-end;max-width:1280px;margin:auto;padding:16px max(4vw,16px) 0}.switch+main{padding-top:clamp(12px,2vw,28px)}#motion{min-height:44px;padding:8px 18px;font-size:15px}
 @media(max-width:900px){main{overflow-x:clip}}

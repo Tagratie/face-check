@@ -1,10 +1,8 @@
-// All the show. Nothing here touches measurements, and every effect is skipped when motion is off.
+// All the show. Nothing here touches measurements, and every effect is skipped in calm mode.
 import { VERTS, TRIS } from './mesh.js';
 const $ = id => document.getElementById(id), root = document.documentElement;
-const media = matchMedia('(prefers-reduced-motion:reduce)');
-// The visitor's own choice wins over the system setting. It is the only thing the site remembers.
-let saved = null; try { saved = localStorage.getItem('motion'); } catch {}
-let calm = saved ? saved === 'off' : media.matches;
+// Always animated. ?calm in the address gives a still page, which the tests use for steady pictures.
+const calm = new URLSearchParams(location.search).has('calm');
 export const moving = () => !calm;
 const rnd = (a, b) => a + Math.random()*(b-a), ease = t => 1 - (1-t)**3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mouse = { x: innerWidth/2, y: innerHeight/2, on: false }, OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
@@ -119,7 +117,7 @@ addEventListener('pointerdown', e => {
   const q = b.getBoundingClientRect(), r = document.createElement('i'); r.className = 'ripple'; r.style.left = e.clientX-q.left+'px'; r.style.top = e.clientY-q.top+'px'; b.append(r); setTimeout(() => r.remove(), 700);
 });
 
-// ---------- letters, clock, switch ----------
+// ---------- letters, clock ----------
 for (const h of document.querySelectorAll('h1')) { // letters fly in one by one; screen readers get the plain title
   const text = h.textContent; let n = 0; h.setAttribute('aria-label', text);
   h.replaceChildren(...text.split(' ').flatMap(w => { const o = document.createElement('span'); o.className = 'w'; o.ariaHidden = 'true';
@@ -131,11 +129,6 @@ function loop(now) {
   if (!busy) drawSky(); if (!mesh.hidden) drawFace(now);
   requestAnimationFrame(loop);
 }
-function apply() {
-  root.classList.toggle('calm', calm); $('motion').textContent = calm ? 'Turn animations on' : 'Turn animations off';
-  if (calm) { sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, sky.width, sky.height); drawFace(); } else { rebuild(); requestAnimationFrame(loop); }
-}
-$('motion').addEventListener('click', () => { calm = !calm; saved = calm ? 'off' : 'on'; try { localStorage.setItem('motion', saved); } catch {} apply(); });
-media.addEventListener('change', () => { if (!saved && calm !== media.matches) { calm = media.matches; apply(); } });
 new ResizeObserver(() => { if (calm) drawFace(); }).observe(mesh); addEventListener('resize', sizeSky);
-sizeSky(); apply();
+sizeSky(); root.classList.toggle('calm', calm);
+if (calm) drawFace(); else requestAnimationFrame(loop);

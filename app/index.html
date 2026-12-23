@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Check</title>
+<meta name="claude:search" content="A face proportion analyser. Use the camera or a photo to get symmetry, proportions, eyes, nose, mouth, puffiness and skin measured, a 1 to 10 evaluation, and practical tips. Everything runs on the device.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="description" content="Measure your face's symmetry and proportions on your own device. An evaluation of measurements, not of beauty.">
+<meta property="og:title" content="Face Check">
+<meta property="og:description" content="An evaluation of measurements, not of beauty. Your photo stays on your device.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="promise" aria-label="Please read">
+  <strong>This is just an evaluation. It does not mean you are ugly, or incredibly beautiful.</strong>
+  <p>Everyone is beautiful in their own way. The number only compares measurements with an average. It cannot see you.</p>
+</section>
+
+<main>
+  <section id="start" class="split">
+    <div class="stage">
+      <canvas id="mesh" aria-hidden="true"></canvas>
+      <video id="video" playsinline muted hidden></video>
+      <canvas id="live" hidden></canvas>
+      <div id="coach" hidden><b id="hint" role="status" aria-live="polite">Look straight ahead</b><span class="bar"><i id="prog"></i></span></div>
+    </div>
+    <div class="intro">
+      <h1>See how your face measures up</h1>
+      <p>Face Check tracks 478 points and measures symmetry, width, spacing, eyes, nose, mouth, puffiness and skin. You get a 1 to 10 evaluation, what stands out, and what you can do about it if you want to.</p>
+      <ul>
+        <li>Relax your face and look straight ahead</li>
+        <li>Hold the camera at arm's length or further, at eye level</li>
+        <li>Face a window, hair off your face, glasses off</li>
+      </ul>
+      <label class="agree" for="agree"><input type="checkbox" id="agree"><span>I understand this evaluates measurements, not my beauty or my worth.</span></label>
+      <div class="go">
+        <button id="cam" class="main" disabled>Use camera</button>
+        <button id="pick" disabled>Choose a photo</button>
+        <button id="stop" hidden>Stop camera</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+      <p id="status" role="status" aria-live="polite">Loading the face tracker</p>
+      <progress id="load" max="100" value="0" aria-label="Loading the face tracker"></progress>
+      <p class="small">Your photo stays on this device. Nothing is uploaded or saved.</p>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <div class="split">
+      <div class="stage"><canvas id="photo" role="img" aria-label="Your photo with the selected measurement drawn on it"></canvas><p id="caption"></p></div>
+      <div class="intro">
+        <h2 id="rh" tabindex="-1">Your evaluation</h2>
+        <p class="score"><b id="num"></b><span>out of 10</span></p>
+        <p class="beside"><strong>Not a beauty score.</strong> It says how close your measurements are to an average face. Plenty of faces people love are far from average.</p>
+        <div id="groups"></div>
+        <ul id="notes"></ul>
+        <div class="go"><button id="again" class="main">Scan again</button></div>
+      </div>
+    </div>
+    <h2>What stands out</h2>
+    <p id="standLead" class="lead"></p>
+    <div id="stand" class="list"></div>
+    <h2>Close to average</h2>
+    <p class="lead">Nothing here needs any attention. Select one to see where it was measured.</p>
+    <div id="fine" class="chips"></div>
+    <div id="skipWrap"><h2>Not measured this time</h2><ul id="skipped"></ul></div>
+    <section class="read">
+      <h2>How to read this</h2>
+      <p>Average is a midpoint, not a goal. The comparison set is 513 official portraits of US politicians, who are mostly older and mostly white. Nose width, lips and eye shape vary naturally with ancestry, so they get wide limits and little weight, but the bias is not gone.</p>
+      <p>One photo is a rough tool. Lens, distance, light and expression change the result, so the number will move between scans. It cannot see depth well, and it leaves out hair, style, expression and everything that makes people like a face.</p>
+      <p><strong>Under 18?</strong> Your face is still growing, and these proportions will keep changing by themselves.</p>
+      <p><strong>One side of the face suddenly drooping</strong> is an emergency. Call your emergency number.</p>
+      <p>If thoughts about your looks take up a lot of your day or keep you from things you enjoy, talk to someone you trust or a doctor. That is common, and help works.</p>
+    </section>
+  </section>
+</main>
+<footer><a href="privacy.html">Privacy and licences</a></footer>
+<noscript><p style="padding:16px">Face Check needs JavaScript, because the measuring happens in your browser.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

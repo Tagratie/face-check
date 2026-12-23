@@ -21,7 +21,7 @@ export async function launch(extra=[]){
     size:(w,h,mobile=false)=>cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile}),
     async go(u){await cdp('Page.navigate',{url:u});await new Promise(r=>setTimeout(r,700))},
     async js(x){const r=await cdp('Runtime.evaluate',{expression:x,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value},
-    async until(x,ms=20000){const t=Date.now();while(Date.now()-t<ms){if(await this.js(x))return true;await this.sleep(150)}throw Error('timeout: '+x)},
+    async until(x,ms=20000){const t=Date.now();while(Date.now()-t<ms){if(await this.js(x))return true;await this.sleep(150)}throw Error('timeout: '+x+' | page says: '+await this.js(`document.getElementById('status')?.textContent`)+' | '+logs.slice(-3).join(' ; '))},
     async shot(f,full=false){const r=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:full});fs.writeFileSync(f,Buffer.from(r.data,'base64'))},
     async close(){try{await raw('Browser.close')}catch{};ws.close();setTimeout(()=>{try{fs.rmSync(dir,{recursive:true,force:true})}catch{}},800)}};
 }

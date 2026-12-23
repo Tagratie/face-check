@@ -7,11 +7,13 @@ class H(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache"); super().end_headers()
     def log_message(self, *a): pass
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128  # the default of 5 drops connections when a browser asks for many files at once
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a.isdigit()]
     port = int(args[0]) if args else 8765
     try:
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(H, directory=ROOT))
+        srv = Server(("127.0.0.1", port), functools.partial(H, directory=ROOT))
     except OSError:
         srv = None
     url = f"http://localhost:{port}/"

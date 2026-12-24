@@ -111,7 +111,7 @@ export async function scanShow({ c: photo, pts, five }) {
 addEventListener('pointermove', e => {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = e.pointerType === 'mouse'; if (calm || !mouse.on) return;
   root.style.setProperty('--mx', e.clientX+'px'); root.style.setProperty('--my', e.clientY+'px');
-  const t = e.target.closest?.('.tile,.panel,.ring,button,.agree'); if (!t) return;
+  const t = e.target.closest?.('.tile,.panel,.ring,button'); if (!t) return;
   const b = t.getBoundingClientRect(), x = (e.clientX-b.left)/b.width-.5, y = (e.clientY-b.top)/b.height-.5, m = clamp(1600/b.width, 2, 14);
   t.style.setProperty('--ry', x*m+'deg'); t.style.setProperty('--rx', -y*m+'deg');
   if (!t.dataset.fx) { t.dataset.fx = 1; t.addEventListener('pointerleave', () => { t.style.removeProperty('--rx'); t.style.removeProperty('--ry'); }); }

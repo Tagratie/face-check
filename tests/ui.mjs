@@ -33,10 +33,8 @@ async function see(b, f) {
 async function photoFlow() {
   const b = await launch(); try {
     await b.size(1280, 860); await start(b, '?calm');
-    t('buttons locked until agreed', await b.js(`cam.disabled&&pick.disabled`)); await b.shot(out+'/start.png');
-    await b.js('agree.click()'); t('unlocked after agreeing', await b.js('!cam.disabled&&!pick.disabled'));
+    t('buttons ready after loading', await b.js(`!cam.disabled&&!pick.disabled`)); await b.shot(out+'/start.png');
     for (const [f, re] of [['blank.png', /No face/], ['bad.png', /could not be opened/], ['child.png', /does not rate children/]]) { const r = await see(b, f); t(f, r.hidden && re.test(r.say), r.say || r.n); }
-    t('disclaimer fat on the start page', await b.js(`(()=>{const e=[...document.querySelectorAll('.just')].find(x=>x.offsetParent),c=getComputedStyle(e),q=e.getBoundingClientRect();return q.top>=0&&q.bottom<=innerHeight&&parseFloat(c.fontSize)>=24&&+c.fontWeight>=800})()`));
     const F = await see(b, 'front.png'); t('front photo', !F.hidden && F.n >= 1 && F.n <= 10 && F.na <= 8 && !F.est, JSON.stringify(F)); t('all 27 parts listed', F.tiles === 27); t('bars fit the total', F.bars.length === 6 && Math.abs(F.bars.reduce((a, c) => a+c)/6-F.n) < 1, F.bars.join()); await b.shot(out+'/result.png');
     const each = await b.js(`(()=>{const bad=[],seen=new Set(),h=()=>{const d=photo.getContext('2d').getImageData(0,0,photo.width,photo.height).data;let x=0;for(let i=0;i<d.length;i+=16)x=(x*31+d[i+1])|0;return x};for(const id of [...document.querySelectorAll('.tile')].map(x=>x.dataset.id)){const q=()=>document.querySelector('.tile[data-id="'+id+'"]');const name=q().firstChild.textContent;q().click();seen.add(h());if(detail.querySelector('h3').textContent!==name||q().getAttribute('aria-pressed')!=='true'||detail.textContent.length<60)bad.push(id)}return {bad,seen:seen.size}})()`);
     t('every part opens and draws', !each.bad.length && each.seen >= 22, JSON.stringify(each));
@@ -54,7 +52,7 @@ async function photoFlow() {
 // Every angle, size and state of the same person: always a score, and for the same photo nearly the same one.
 async function angleFlow() {
   const b = await launch(); try {
-    await b.size(1280, 860); await start(b, '?calm'); await b.js('agree.click()'); const F = await see(b, 'front.png');
+    await b.size(1280, 860); await start(b, '?calm'); const F = await see(b, 'front.png');
     for (const [f, d] of [['rot90', .3], ['rot180', .3], ['rot270', .3], ['tilt', .7], ['tiny', .9], ['grey', .9], ['dark', 1], ['blur', 1.2], ['mirror', .2], ['close', 1.5], ['clear', .5], ['big.jpg', .3], ['web.webp', .3], ['exif.jpg', .3]]) { const r = await see(b, f.includes('.') ? f : f+'.png'); t(f+' photo scores like the original', !r.hidden && Math.abs(r.n-F.n) <= d, `${r.hidden ? r.say : r.n} vs ${F.n}, not visible ${r.na}`); if (f === 'rot90') await b.shot(out+'/rot90.png'); }
     const T = await see(b, 'turned.png'); t('turned head gets a score and most parts', !T.hidden && T.na <= 11 && T.est >= 5, `${T.n}, not visible ${T.na}, estimated ${T.est}`); await b.shot(out+'/turned.png', true);
     const S = await see(b, 'side.png'); t('full side view gets a score and many parts', !S.hidden && /any angle/.test(S.notes) && S.na <= 16 && S.est >= 8, `${S.n}, not visible ${S.na}, estimated ${S.est}`); await b.shot(out+'/side.png', true);
@@ -68,7 +66,7 @@ async function angleFlow() {
 }
 async function camFlow(kind, name) {
   const b = await launch(['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture='+path.resolve(out, kind+'.mjpeg')]); try {
-    await b.size(1280, 860); await start(b); await b.js('agree.click();cam.click()'); await b.sleep(1300); await b.shot(`${out}/${kind}era.png`); console.log(name, 'hint:', await b.js('hint.textContent'), await b.js('prog.style.width'));
+    await b.size(1280, 860); await start(b); await b.js('cam.click()'); await b.sleep(1300); await b.shot(`${out}/${kind}era.png`); console.log(name, 'hint:', await b.js('hint.textContent'), await b.js('prog.style.width'));
     let done = false; try { done = await b.until('!result.hidden', 25000); } catch {} t(name+' scan finishes', done, await b.js('num.textContent+" hint:"+hint.textContent')); t(name+' released', await b.js('video.srcObject===null')); const L = b.logs.filter(l => !/INFO/.test(l)); t(name+' without errors', !L.length, L.join('\n'));
   } finally { await b.close(); }
 }
@@ -77,7 +75,7 @@ async function motionFlow() {
     await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await b.size(1280, 860); await start(b);
     const pic = `mesh.toDataURL().length+mesh.toDataURL().slice(-3000)`; await b.sleep(2600); const a = await b.js(pic); await b.shot(out+'/m_start.png'); await b.sleep(400); t('face moves', a !== await b.js(pic));
     console.log('frames per second, no graphics card:', await b.js(`new Promise(r=>{let n=0,t=performance.now();const f=()=>{n++;performance.now()-t<1500?requestAnimationFrame(f):r(Math.round(n/1.5))};f()})`));
-    await b.js('agree.click()'); await file(b, 'front.png'); await b.until('!scan.hidden'); await b.sleep(700); await b.shot(out+'/m_scan.png'); await b.until('!result.hidden'); await b.sleep(700); await b.shot(out+'/m_mid.png'); await b.sleep(3500);
+    await file(b, 'front.png'); await b.until('!scan.hidden'); await b.sleep(700); await b.shot(out+'/m_scan.png'); await b.until('!result.hidden'); await b.sleep(700); await b.shot(out+'/m_mid.png'); await b.sleep(3500);
     t('count ends on the real score', await b.js(`Math.abs(parseFloat(arc.getAttribute('stroke-dasharray'))/10-num.textContent)<.06`), await b.js('num.textContent'));
     for (let i = 0; i < 8; i++) await b.js(`navNext.click()`); await b.sleep(1200); t('fast clicking settles', await b.js(`detail.querySelector('h3').textContent===document.querySelector('.tile[aria-pressed=true]').firstChild.textContent`)); await b.js('scrollTo(0,500)'); await b.sleep(500); await b.shot(out+'/m_explore.png');
     await b.js('again.click()'); await file(b, 'side.png'); await b.until('!scan.hidden'); await b.sleep(900); await b.shot(out+'/m_side.png'); await b.until('!result.hidden');

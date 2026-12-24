@@ -12,8 +12,7 @@ let tracker, stream, shown, last, run = 0;
 
 // ---------- loading ----------
 const say = (t, bad) => { $('status').textContent = t; $('status').classList.toggle('bad', !!bad); };
-const ready = () => { const on = tracker && $('agree').checked; $('cam').disabled = $('pick').disabled = !on; };
-$('agree').addEventListener('change', ready);
+const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
 (async () => {
   try {
     const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};

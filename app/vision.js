@@ -107,11 +107,12 @@ export function upright(canvas, f, size = 640, zoom = 1.7) {
 // ---------- rating ----------
 export const SIZE = 224;
 // What the network says about a face. look: how people would rate it next to everyday people of the same apparent age and
-// gender (0 is ordinary, 1 is one step above). age in years; gender, weight, happy and well-groomed as raters see them, 0 to 100.
+// gender (0 is ordinary, 1 is one step above; only used for training). age in years; gender, weight, happy and well-groomed as raters see them, 0 to 100.
 // fresh: rested (+) or tired (-). child: above 0 it is more likely a child than a grown-up. Then its estimate of single parts, as they would measure from the front, whatever the angle.
 // likeM, likeW: how close a man's or a woman's face comes to the example faces that count as a clear 10 (0 is ordinary, 1 is one step above).
+// male: above 0 it is a man, close to 0 unsure. impression: how good-looking raters would find the face, 0 to 100, whatever the age.
 // After those come four chances: upright, or turned left by 90, 180, 270 degrees. The first view is not mirrored, so it decides.
-const OUT = ['look', 'age', 'gender', 'weight', 'happy', 'well-groomed', 'fresh', 'child', 'faceRatio', 'jaw', 'lowerFace', 'midface', 'lowerThird', 'chin', 'eyeSpacing', 'eyeWidth', 'eyeOpen', 'eyeTilt', 'browHeight', 'noseWidth', 'mouthWidth', 'lipFull', 'likeM', 'likeW'];
+const OUT = ['look', 'age', 'gender', 'weight', 'happy', 'well-groomed', 'fresh', 'child', 'faceRatio', 'jaw', 'lowerFace', 'midface', 'lowerThird', 'chin', 'eyeSpacing', 'eyeWidth', 'eyeOpen', 'eyeTilt', 'browHeight', 'noseWidth', 'mouthWidth', 'lipFull', 'likeM', 'likeW', 'male', 'impression'];
 const VIEWS = [[1, 0, 1], [1, 0, -1], [.93, 3, 1], [1.08, -3, -1]]; // zoom, tilt in degrees, mirrored. Averaging them steadies the result.
 export async function rate(canvas, f, count = 4) {
   const { c, x, half } = frame(f), R = half*1.7, X0 = clamp(Math.floor(c[0]-R), 0, canvas.width-1), Y0 = clamp(Math.floor(c[1]-R), 0, canvas.height-1);

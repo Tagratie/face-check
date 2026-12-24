@@ -42,7 +42,7 @@
   <section id="result" hidden>
     <h2 id="rh" tabindex="-1" class="vh">Your evaluation</h2>
     <div class="top">
-      <div class="score"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle id="arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="0 100"/></svg><p><b id="num"></b>out of 10</p></div><button id="again" class="main">Scan again</button></div>
+      <div class="score"><div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"/><circle id="arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="0 100"/></svg><p><b id="num"></b>out of 10</p></div><div id="as" class="nav" role="group" aria-label="Rated as"><span>Rated as</span><button id="asM" aria-pressed="false">Man</button><button id="asW" aria-pressed="false">Woman</button></div><button id="again" class="main">Scan again</button></div>
       <div class="panel"><div id="groups"></div><ul id="notes"></ul></div>
     </div>
     <div class="explore" id="explore">
@@ -61,10 +61,10 @@
     <section class="read panel">
       <h2>How to read this</h2>
       <div>
-      <p><strong>The number</strong> uses the whole range from 1 to 10. The middle is about 5. One photo in four gets less than 3, one in four gets 7 or more, and about one in 25 gets a 9 or more. Age is not taken into account, so older faces get lower numbers on average.</p>
+      <p><strong>The number</strong> uses the whole range from 1 to 10. The middle is about 5. One photo in four gets less than 3, one in four gets 7 or more, and about one in 40 gets a 9 or more. Men are compared with men and women with women. If the page picks the wrong one, switch it under the number. Age is not taken into account, so older faces get lower numbers on average.</p>
       <p><strong>Where it comes from:</strong> 70 to 80% is the whole face, the rest are all the single parts together. For the whole face a small neural network combines two things: how about 1,000 faces were rated by around 37 people each, and how close a face comes to example faces that count as a clear 10. Those examples are the taste of the person who made this page.</p>
       <p><strong>The parts</strong> start from the total and move up or down with what was measured there. Symmetry is in the list, but people hardly react to it, so it hardly counts.</p>
-      <p><strong>What it gets wrong:</strong> light, angle and expression change the number. Two photos of the same person can differ by a point or more. Raters also have habits and prejudices, and a network learns them. Backgrounds were levelled out as far as possible, but at the same age their averages still differ by up to about 0.7 points, and a single face can be judged unfairly.</p>
+      <p><strong>What it gets wrong:</strong> light, angle and expression change the number. Two photos of the same person can differ by a point or more. Raters also have habits and prejudices, and a network learns them. Differences between ethnic backgrounds were only partly levelled out: at the same age, the averages still differ by up to about 1 point. A single face can be judged unfairly too.</p>
       <p><strong>Under 18?</strong> Your face is still growing, and these proportions will keep changing by themselves.</p>
       <p><strong>One side of the face suddenly drooping</strong> is an emergency. Call your emergency number.</p>
       <p>If thoughts about your looks take up a lot of your day or keep you from things you enjoy, talk to someone you trust or a doctor. That is common, and help works.</p>

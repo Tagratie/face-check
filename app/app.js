@@ -2,7 +2,7 @@ import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.js';
 import { loadNets, findFaces, cut, frame, angle, upright, rate } from './vision.js';
 import { pose, align, measure } from './engine.js';
 import { skin } from './skin.js';
-import { evaluate } from './score.js';
+import { evaluate, isMan } from './score.js';
 import { moving, tween, countUp, scramble, burst, drawFace, rebuild, scanShow, setBusy } from './fx.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +17,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
   try {
     const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};
     // Real byte counts. Hosts compress files, so Content-Length can't be trusted; TOTAL is the unpacked size.
-    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15205472;
+    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206768;
     const fetchBytes = async url => {
       got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
@@ -166,11 +166,15 @@ function closeUp(canvas, r) {
   return { c, pts: r.lm && r.lm.map(p => [(p.x-L)*k, (p.y-T)*k]), five: r.f.p.map(([x, y]) => [(x-L)*k, (y-T)*k]), mid: [(r.f.box[0]+r.f.box[2]/2-L)*k, (r.f.box[1]+r.f.box[3]/2-T)*k], wide: Math.max(r.f.box[2], r.f.box[3]*.8)*k };
 }
 async function finish(r, canvas, faces, n = 0, group = canvas) {
-  const me = run, { m, net } = r, pic = closeUp(canvas, r); $('cam').disabled = $('pick').disabled = true;
+  const me = run, { net } = r, pic = closeUp(canvas, r); $('cam').disabled = $('pick').disabled = true;
   if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return say('This looks like a young child. Face Check does not rate children.', true); }
   say(moving() ? (r.lm ? 'Measuring 478 points' : 'Measuring') : '');
   try { await scanShow(pic); } finally { say(''); ready(); }
-  if (me !== run) return;
+  if (me === run) show(r, pic, canvas, faces, n, group);
+}
+// sex: 'm' or 'w' when someone corrects it with the buttons under the number. Then only the numbers change.
+function show(r, pic, canvas, faces, n, group, sex) {
+  const { m, net } = r; if (sex) net.as = sex; else r.before = last;
   const skip = {}, notes = [], drop = (ids, why) => ids.forEach(i => skip[i] = why);
   const smiling = r.lm ? r.smile > .35 : net.happy > 62;
   if (faces.length > 1) notes.push(`There are ${faces.length} faces in this picture. Pick another one under the photo.`);
@@ -186,11 +190,13 @@ async function finish(r, canvas, faces, n = 0, group = canvas) {
   if (r.f.box[2] < 70) notes.push('The face is small in this picture, so take the number as a rough guess.');
   if (r.live && r.f.box[2]/canvas.width > .5) notes.push('The camera was close. That makes the nose look wider and the face narrower.');
   if (r.live && !puff.skipped && !puff.est) { // compare with the last camera scan of this visit
-    if (last != null) notes.push(Math.abs(puff.value-last) < .4 ? 'Puffiness signs are about the same as in your last scan.' : `Puffiness signs are ${puff.value > last ? 'higher' : 'lower'} than in your last scan.`);
+    if (r.before != null) notes.push(Math.abs(puff.value-r.before) < .4 ? 'Puffiness signs are about the same as in your last scan.' : `Puffiness signs are ${puff.value > r.before ? 'higher' : 'lower'} than in your last scan.`);
     last = puff.value;
   }
   const off = e.items.filter(i => i.level === 'clear' || i.level === 'slight').sort((a, b) => a.p-b.p), good = e.items.filter(i => i.level === 'good').sort((a, b) => b.p-a.p);
-  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true };
+  const same = sex && e.items.find(i => i.id === shown.sel.id);
+  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap: s => show(r, pic, canvas, faces, n, group, s) };
+  $('asM').setAttribute('aria-pressed', String(isMan(net))); $('asW').setAttribute('aria-pressed', String(!isMan(net)));
   $('num').textContent = e.overall.toFixed(1);
   $('groups').replaceChildren(...e.groups.filter(g => g.score != null).map((g, n) => {
     const row = el('div', null, 'g'), t = el('span', null, 't'), i = el('i');
@@ -208,10 +214,11 @@ async function finish(r, canvas, faces, n = 0, group = canvas) {
     ? 'The ones with a bright edge are the least typical. Most faces have a few. Different is not wrong.'
     : 'Nothing stands out in this scan.');
   $('start').hidden = true; $('result').hidden = false;
-  select(off[0] || good[0] || e.items.find(i => !i.skipped) || e.items[0]); scrollTo(0, 0); $('rh').focus({ preventScroll: true });
+  select(same || off[0] || good[0] || e.items.find(i => !i.skipped) || e.items[0]); if (!sex) { scrollTo(0, 0); $('rh').focus({ preventScroll: true }); }
   countUp($('num'), e.overall);
   tween(1600, t => $('arc').setAttribute('stroke-dasharray', `${e.overall*10*(1-(1-t)**3)} 100`)).then(() => { const b = document.querySelector('.ring').getBoundingClientRect(); burst(b.left+b.width/2, b.top+b.height/2, 130); });
 }
+for (const [b, s] of [['asM', 'm'], ['asW', 'w']]) $(b).addEventListener('click', () => { if ($(b).getAttribute('aria-pressed') !== 'true') shown.swap(s); });
 const LABEL = { good: 'Strong point', typical: 'Typical', slight: 'A bit unusual', clear: 'Stands out' }, label = i => LABEL[i.level] + (i.est ? ', estimated' : '');
 const pool = { all: () => [...shown.e.items.filter(i => !i.skipped), ...shown.e.items.filter(i => i.skipped)], off: () => shown.off, good: () => shown.good }, NONE = { off: 'Nothing stands out in this scan.', good: 'No single part is far above the rest in this scan.' };
 const list = () => pool[shown.filter]();

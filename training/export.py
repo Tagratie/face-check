@@ -8,7 +8,7 @@ class Net(nn.Module):
         with torch.no_grad(): d=s.b(torch.zeros(1,3,224,224)).shape[1]
         s.drop=nn.Identity(); s.head=nn.Linear(d,k); s.emb=nn.Linear(d,192)
 class Out(nn.Module):
-    def __init__(s,n,mu,sd,mean=(.485,.456,.406),std=(.229,.224,.225)): super().__init__(); s.n=n; s.register_buffer('m',torch.tensor(mean).float().view(1,3,1,1)); s.register_buffer('s',torch.tensor(std).float().view(1,3,1,1)); s.register_buffer('mu',torch.tensor(np.float32(mu))); s.register_buffer('sd',torch.tensor(np.float32(sd))); t=np.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/data/ten_head.npz'); s.like=nn.Linear(t['W'].shape[1],2); s.like.weight.data=torch.tensor(np.float32(t['W'])); s.like.bias.data=torch.tensor(np.float32(t['b']))
+    def __init__(s,n,mu,sd,mean=(.485,.456,.406),std=(.229,.224,.225)): super().__init__(); s.n=n; s.register_buffer('m',torch.tensor(mean).float().view(1,3,1,1)); s.register_buffer('s',torch.tensor(std).float().view(1,3,1,1)); s.register_buffer('mu',torch.tensor(np.float32(mu))); s.register_buffer('sd',torch.tensor(np.float32(sd))); t=np.load(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/data/rows.npz'); s.like=nn.Linear(t['W'].shape[1],len(t['W'])); s.like.weight.data=torch.tensor(np.float32(t['W'])); s.like.bias.data=torch.tensor(np.float32(t['b']))
     def forward(s,x):
         f=s.n.b((x-s.m)/s.s); y=s.n.head(f); k=s.mu.shape[0]; return torch.cat([y[:,:k]*s.sd+s.mu,s.like(f),torch.softmax(y[:,k:],1)],1) if y.shape[1]>k else y*s.sd+s.mu   # last four: chance that the picture is turned by 0, 90, 180, 270 degrees
 def half(path):

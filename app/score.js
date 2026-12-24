@@ -2,7 +2,7 @@
 // The total: 70 to 80% the whole face as the network sees it (from any angle), 20 to 30% all single parts together.
 // A part is measured, compared with everyday people (norms.js) and scored by how good it looks. Measuring needs both halves
 // of the face, so on turned heads the network's own estimate steps in for every part it can judge well from there.
-import { NORMS, TURN, QP, SCALE, EVEN, WHOLE } from './norms.js';
+import { NORMS, TURN, QP, SCALE, SCALE_M, EVEN, WHOLE } from './norms.js';
 
 const eyes = [[33,133],[362,263]];
 // max: how far the head may be turned (degrees) before this can't be measured any more. est: how far the network's estimate is good
@@ -104,23 +104,20 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), one = v => Math.round(v*
 // Straight lines between the points of a table [[x, y], ...], flat beyond its ends.
 const along = (T, x) => { let i = 1; while (i < T.length-1 && x > T[i][0]) i++; const [a, b] = T[i-1], [c, d] = T[i]; return b + (d-b)*clamp((x-a)/(c-a), 0, 1); };
 const at = (X, Y, x) => along(X.map((v, i) => [v, Y[i]]), x);
-export const toScore = v => one(clamp(along(SCALE, v), 1, 10));
+export const toScore = (v, man) => one(clamp(along(man ? SCALE_M : SCALE, v), 1, 10));
+// Men are compared with men and women with women. net.as ('m' or 'w') is what someone picked on the page, otherwise the network decides.
+export const isMan = net => net.as ? net.as === 'm' : net.male > 0;
 // The whole face: half of it is what human raters would say, the other half how close it comes to faces that are a clear 10.
-// Age counts for nothing extra here, neither way. EVEN gives turned heads the same chance as faces from the front.
-const both = ([w, m], s) => w*(1-s) + m*s;
+// Age counts for nothing extra here, neither way. A serious face loses nothing against a smiling one (calm), and EVEN gives
+// turned heads the same chance as faces from the front.
 export function whole(net) {
-  const a = clamp(net.age, WHOLE.young, 75)/50, g = net.gender/100, s = 1/(1+Math.exp(-(net.gender-50)/8)), t = net.angle || 0;
-  const sum = W => W[0] + W[1]*a + W[2]*a*a + W[3]*g + W[4]*g*a + W[5]*g*a*a;
-  const raters = (sum(WHOLE.mid) + Math.max(WHOLE.floor, sum(WHOLE.spread))*net.look - both(WHOLE.m, s))/both(WHOLE.u, s);
-  let v = .5*clamp(raters, -3.5, 3.5) + .5*clamp(both([net.likeW, net.likeM], s), -3.5, 4) + (1-s)*WHOLE.gw*clamp((net['well-groomed']-WHOLE.care[0])/WHOLE.care[1], -2.5, 2.5);
-  v = (v-both(WHOLE.norm[0], s))/both(WHOLE.norm[1], s);
+  const g = +isMan(net), t = net.angle || 0;
+  let v = .5*clamp((net.impression-WHOLE.m[g])/WHOLE.u[g], -3.5, 3.5) + .5*clamp(g ? net.likeM : net.likeW, -3.5, 4) + (g ? 0 : WHOLE.gw*clamp((net['well-groomed']-WHOLE.care[0])/WHOLE.care[1], -2.5, 2.5));
+  v = (v-WHOLE.norm[0][g])/WHOLE.norm[1][g] + WHOLE.calm*clamp(48-net.happy, -27, 20)*clamp((55-t)/40, 0, 1);
   return (along(EVEN.map(e => [e[0], e[1]]), t) + along(EVEN.map(e => [e[0], e[2]]), t)*v)*along(WHOLE.small, net.wide ?? 999);
 }
 // How good a part looks compared with everyday people (0-100), as a number from 1 to 10 and as steps from the middle.
 const PART = [[0,1],[2,1.5],[10,2.3],[25,3.4],[50,5],[75,6.9],[90,8.3],[97,9.3],[100,10]], STEP = [-2.33,-1.64,-1.04,-.52,0,.52,1.04,1.64,2.33];
-// Women's and men's norms are mixed by what the network sees, so nobody has to choose.
-const share = net => clamp((net.gender-35)/30, 0, 1);
-
 // How one measurement compares with everyday people at the same head turn. z: steps away from usual, p: 0-100, how well raters like it.
 function place(id, v, g, yaw) {
   const N = NORMS[id], x = N.log ? Math.log(v+.15) : v, o = { z: 0, p: 0, from: 0, to: 0, r: 0, b: 0 };
@@ -134,13 +131,13 @@ function place(id, v, g, yaw) {
 }
 // Fuller lower face with less open eyes. Needs the other measurements first.
 function puffiness(m, net, yaw = 0) {
-  const g = share(net), Z = id => place(id, m[id], g, yaw).z;
+  const g = +isMan(net), Z = id => place(id, m[id], g, yaw).z;
   return (Z('lowerFace') + .5*Z('jaw') + .5*Z('faceRatio') + Z('fullness') - Z('eyeOpen'))/4;
 }
 
 // net: the network's outputs. m: measurements by feature id. skip: {id: reason}.
 export function evaluate(net, m, yaw = 0, skip = {}) {
-  const g = share(net), wide = net.wide ?? 999, clear = clamp((wide-60)/140, .1, 1); // small faces are too coarse to compare both halves
+  const g = +isMan(net), wide = net.wide ?? 999, clear = clamp((wide-60)/140, .1, 1); // small faces are too coarse to compare both halves
   m = { ...m, fullness: net.weight, care: net['well-groomed'], fresh: 50+15*net.fresh }; if (Number.isFinite(m.jaw)) m.puffiness = puffiness(m, net, yaw);
   const guess = { ...net, puffiness: puffiness({ ...net, fullness: net.weight }, net) };
   const items = FEATURES.map(f => {
@@ -153,9 +150,9 @@ export function evaluate(net, m, yaw = 0, skip = {}) {
   });
   const used = items.filter(i => !i.skipped), avg = (L, k) => L.reduce((s, i) => s+i[k]*i.weight, 0)/L.reduce((s, i) => s+i.weight, 0);
   // The rating: the whole face counts 70 to 80%, all single parts together 20 to 30%, a little less on small faces where parts are hard to measure.
-  const face = whole(net), k = used.length ? both(WHOLE.parts, g)*clamp((wide-40)/110, .3, 1) : 0, parts = used.length ? clamp((avg(used, 'good')-WHOLE.c0)/WHOLE.c1, -2.5, 2.5) : 0, overall = toScore((1-k)*face + k*parts);
+  const face = whole(net), k = used.length ? WHOLE.parts[g]*clamp((wide-40)/110, .3, 1) : 0, parts = used.length ? clamp((avg(used, 'good')-WHOLE.c0)/WHOLE.c1, -2.5, 2.5) : 0, total = (1-k)*face + k*parts, overall = toScore(total, g);
   // A part's own number starts from the total and moves with what was measured there, so parts and total fit together.
   const mean = used.length ? avg(used, 'own') : 0; for (const i of used) i.score = one(clamp(overall + (i.own-mean), 1, 10));
-  const groups = [{ name: 'Whole face', score: toScore(face) }, ...[...new Set(FEATURES.map(f => f.group))].map(name => { const L = used.filter(i => i.group === name); return { name, score: L.length ? one(avg(L, 'score')) : null }; })];
-  return { items, groups, overall };
+  const groups = [{ name: 'Whole face', score: toScore(face, g) }, ...[...new Set(FEATURES.map(f => f.group))].map(name => { const L = used.filter(i => i.group === name); return { name, score: L.length ? one(avg(L, 'score')) : null }; })];
+  return { items, groups, overall, total };
 }

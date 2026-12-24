@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Face Check</title>
-<meta name="claude:search" content="A face rater. Use the camera or any photo, from any angle, to get a 1 to 10 evaluation learned from real human ratings, 27 rated parts and practical tips. Everything runs on the device.">
+<meta name="claude:search" content="A face rater. Use the camera or any photo, from any angle, to get a 1 to 10 evaluation, 27 rated parts and practical tips. Everything runs on the device.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -61,10 +61,10 @@
     <section class="read panel">
       <h2>How to read this</h2>
       <div>
-      <p><strong>The number</strong> uses the whole range from 1 to 10. The middle is about 5. One photo in four gets less than 3, one in four gets 7 or more, and about one in 40 gets a 9 or more. Men are compared with men and women with women. If the page picks the wrong one, switch it under the number. Age is not taken into account, so older faces get lower numbers on average.</p>
-      <p><strong>Where it comes from:</strong> 70 to 80% is the whole face, the rest are all the single parts together. For the whole face a small neural network combines two things: how about 1,000 faces were rated by around 37 people each, and how close a face comes to example faces that count as a clear 10. Those examples are the taste of the person who made this page.</p>
-      <p><strong>The parts</strong> start from the total and move up or down with what was measured there. Symmetry is in the list, but people hardly react to it, so it hardly counts.</p>
-      <p><strong>What it gets wrong:</strong> light, angle and expression change the number. Two photos of the same person can differ by a point or more. Raters also have habits and prejudices, and a network learns them. Differences between ethnic backgrounds were only partly levelled out: at the same age, the averages still differ by up to about 1 point. A single face can be judged unfairly too.</p>
+      <p><strong>The number</strong> uses the whole range from 1 to 10. The middle is about 5. A bit more than one photo in four gets less than 3, about as many get 7 or more, and only one or two in 100 get a 9 or more. Men are compared with men and women with women. If the page picks the wrong one, switch it under the number. Age is not taken into account, so older faces get lower numbers on average.</p>
+      <p><strong>Where it comes from:</strong> one third is measured: all 27 parts together, such as proportions, symmetry, skin and puffiness. Two thirds are the whole face: a small neural network says how close it comes to example faces that count as a clear 10. Those examples are the taste of the person who made this page. What strangers think of a face is not part of the number.</p>
+      <p><strong>The parts</strong> start from the total and move up or down with what was measured there. How much a part counts depends mostly on how much good-looking and ordinary people differ in it. Symmetry hardly makes a difference there, so it counts little.</p>
+      <p><strong>What it gets wrong:</strong> light, angle and expression change the number. Two photos of the same person can differ by a point or more. Hair over the forehead or a phone in front of the face can throw off single measurements. The averages of ethnic backgrounds still differ too: at the same age by up to about 1 point. A single face can be judged unfairly.</p>
       <p><strong>Under 18?</strong> Your face is still growing, and these proportions will keep changing by themselves.</p>
       <p><strong>One side of the face suddenly drooping</strong> is an emergency. Call your emergency number.</p>
       <p>If thoughts about your looks take up a lot of your day or keep you from things you enjoy, talk to someone you trust or a doctor. That is common, and help works.</p>

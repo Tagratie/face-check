@@ -17,7 +17,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
   try {
     const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};
     // Real byte counts. Hosts compress files, so Content-Length can't be trusted; TOTAL is the unpacked size.
-    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206768;
+    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206120;
     const fetchBytes = async url => {
       got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
@@ -42,15 +42,22 @@ const CHILD = 1; // from training/scale.py: stops nearly all children and hardly
 const between = (L, a, b) => ({ x: (L[a].x+L[b].x)/2, y: (L[a].y+L[b].y)/2 });
 // Tracks 478 points on one face, turned upright and enlarged first, so tilt and size don't matter. From the far side of a
 // full side view there is nothing to track; then lm stays null and only the whole-face rating is used.
-function study(canvas, f) {
+function study(canvas, f, twice) {
   const up = upright(canvas, f), W = up.canvas.width, r = tracker.detect(up.canvas), s = { f, m: {}, lm: null, yaw: angle(f), pitch: 0, smile: 0, jaw: 0, blink: 0, light: 60, lightGap: 0 };
   if (!r.faceLandmarks.length) return s;
   const L = r.faceLandmarks[0], q = pose(r.facialTransformationMatrixes[0].data), at = p => up.at(p.x, p.y);
   const [ax, ay] = at(between(L, 33, 133)), [bx, by] = at(between(L, 362, 263)), miss = Math.max(Math.hypot(ax-f.p[0][0], ay-f.p[0][1]), Math.hypot(bx-f.p[1][0], by-f.p[1][1]));
   if (miss > frame(f).half*.45) return s; // that was some other face
   const bs = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), { light, lightGap, ...sk } = skin(up.canvas.getContext('2d', { willReadFrequently: true }), L, W, W);
-  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y }; }), yaw: Math.abs(q.yaw), pitch: Math.abs(q.pitch-4), light, lightGap,
-    m: { ...measure(align(L, W, W, r.facialTransformationMatrixes[0].data)), ...sk },
+  const m = measure(align(L, W, W, r.facialTransformationMatrixes[0].data)); let yaw = Math.abs(q.yaw);
+  // The tracker is never quite the same on both sides. So a photo is measured a second time, mirrored, and the average counts.
+  if (twice) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = W; g.setTransform(-1, 0, 0, 1, W, 0); g.drawImage(up.canvas, 0, 0);
+    const b = tracker.detect(c), M = b.faceLandmarks[0];
+    if (M && Math.hypot(1-M[1].x-L[1].x, M[1].y-L[1].y) < .08) { const T = b.facialTransformationMatrixes[0].data, n = measure(align(M, W, W, T)); for (const k in m) m[k] = (m[k]+n[k])/2; yaw = (yaw+Math.abs(pose(T).yaw))/2; }
+  }
+  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y }; }), yaw, pitch: Math.abs(q.pitch-4), light, lightGap,
+    m: { ...m, ...sk },
     smile: (bs.mouthSmileLeft+bs.mouthSmileRight)/2, jaw: bs.jawOpen, blink: (bs.eyeBlinkLeft+bs.eyeBlinkRight)/2 });
 }
 // If the face finder sees nothing, the point tracker gets a try on the whole picture.
@@ -150,7 +157,7 @@ async function open(canvas, faces, n, auto) {
   if (net.turn[0] < .5) { const z = await findFaces(cut(c, f)); if (z.faces.length) { c = z.canvas; f = z.faces[0]; net = await rate(c, f); } } // only this person lies on the side
   if (me !== run) return;
   if (net.child > CHILD && faces.length > 1) { if (!auto) { say(''); return 'child'; } if (n+1 < faces.length) return open(canvas, faces, n+1, true); }
-  await finish({ ...study(c, f), net }, c, faces, n, canvas);
+  await finish({ ...study(c, f, true), net }, c, faces, n, canvas);
 }
 $('pick').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', e => photo(e.target.files[0]));
@@ -244,8 +251,8 @@ function toPhoto() { if (innerWidth <= 900) $('explore').scrollIntoView({ behavi
 for (const [b, k] of [['fAll', 'all'], ['fOff', 'off'], ['fGood', 'good']]) $(b).addEventListener('click', () => { shown.filter = k; shown.fresh = true; const L = list(); if (L.length && !L.includes(shown.sel)) select(L[0]); else tiles(); });
 $('fMap').addEventListener('click', () => { shown.map = !shown.map; animate(); tiles(); if (shown.map) toPhoto(); });
 
-// How much a part changes the overall impression, from real ratings.
-const care = r => r >= 2 ? 'People notice this one clearly.' : r >= .8 ? 'People notice this one a little.' : 'People hardly notice this one.';
+// How much a part counts. All parts together are 100.
+const care = r => r >= 8 ? 'Counts a lot.' : r >= 3 ? 'Counts a fair amount.' : 'Counts a little.';
 function select(i) {
   shown.sel = i; shown.map = false;
   const head = el('div', null, 'dh'), left = el('div'), kids = [head], pc = i.unit.startsWith('of face'), f = v => (pc ? (v*100).toFixed(1) : v.toFixed(i.dp)) + (pc ? '%' : '');

@@ -1,18 +1,20 @@
 # How the rating was made
 
-A large network (the teacher) learns from real human ratings how people judge faces. A small network copies it and runs in the browser.
+A large network (the teacher) learns from human ratings to describe faces: age, weight, grooming, how rested they look and more. A small network copies it and runs in the browser.
 You need Python 3.12 with PyTorch, an NVIDIA graphics card with 8 GB or more, and about 40 GB of disk space. The scripts read and write `../data` and `../models`.
 
 The network on the site was stopped after about a third of the planned training. The rating itself is put together by hand from its answers:
 
-1. **What raters say.** The extra output `impression`: how attractive people find a face, on one scale for everybody. It replaces `look`, which compared a face with people of the same apparent age.
-2. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. Half of the weight has two people picked by the person who made this page, the other half has about 80 other people known for their looks. Built from the small network's own view, this half could not tell ordinary men apart well, so now most of it comes from the teacher.
-3. **Man or woman.** The extra output `male`. The first version was often unsure with young men and then compared them with women.
-4. **The parts.** `norms.js` says what is usual. Which direction looks good, and how much a part counts, was set by hand after checking it against the London raters.
-5. **The scale.** Set by hand so that everyday faces fill the whole range from 1 to 10. Men have their own top end.
+1. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. Half of the weight has two people picked by the person who made this page, the other half has about 80 other people known for their looks. For men 15% and for women 40% of it is built the same way from the small network's own view.
+2. **Man or woman.** The extra output `male`. The first version was often unsure with young men and then compared them with women.
+3. **The parts.** `norms.js` says what is usual. Which direction looks good was set by hand. How much a part counts is 30% set by hand and 70% how much good-looking and ordinary people differ in it. All parts together are a third of the number.
+4. **The scale.** Set by hand so that everyday faces fill the whole range from 1 to 10. It is the same for women and men.
 
-The extra outputs are new rows of the network's last layer, fitted by least squares to the teacher's answers on 37,800 faces. `likeM` uses only the men among them, and young men count four times. The network itself was not trained again.
-Two things were then taken out of these rows: what only comes from a worse camera or another background (measured on the same faces with changed photos), and what only makes a man look more masculine.
+How attractive raters find a face (`look`, `impression`) was part of earlier versions. It no longer counts.
+
+The extra outputs are new rows of the network's last layer, fitted by least squares to the teacher's answers on 37,800 faces. `likeM` uses only the men among them and `likeW` only the women, and young people count four times. The network itself was not trained again.
+Two things were then taken out of these rows: what only comes from a worse camera, another background, a smile or a turned head (measured on photos of the same people), and what only makes a face look more masculine or more feminine.
+The same faces cut out, lit and photographed a little differently also show which inner values of the network only wobble by chance. Those count less, so two photos of the same person end up closer together.
 
 ## Data
 | What | Used for | Licence |
@@ -21,7 +23,7 @@ Two things were then taken out of these rows: what only comes from a worse camer
 | [Flickr-Faces-HQ](https://github.com/NVlabs/ffhq-dataset) | Everyday faces, mostly from the front | CC BY-NC-SA 4.0 |
 | [Open Images](https://storage.googleapis.com/openimages/web/index.html) | Everyday faces at every angle | Photos CC BY 2.0, annotations CC BY 4.0 |
 | [Synthetic Faces High Quality](https://github.com/SelfishGene/SFHQ-dataset) | More variety | MIT |
-| [Face Research Lab London Set](https://figshare.com/articles/dataset/Face_Research_Lab_London_Set/5047666): 102 people from five angles, rated by 2,500 people | Checking, and choosing between versions that were made by hand. Never training | CC BY 4.0 |
+| [Face Research Lab London Set](https://figshare.com/articles/dataset/Face_Research_Lab_London_Set/5047666): 102 people from five angles, rated by 2,500 people | Checking, choosing between versions that were made by hand, and measuring what a smile and a turned head change. Never training | CC BY 4.0 |
 
 Only OMI has human ratings. The other faces get their labels from the teacher.
 
@@ -38,5 +40,5 @@ Only OMI has human ratings. The other faces get their labels from the teacher.
 10. `export.py`: the file for the browser. The extra outputs are added here, from `../data/rows.npz`.
 
 ## Known limits
-Ratings carry the habits and prejudices of the raters. Levelling the averages of all backgrounds removes some of that, not all of it.
+The examples are the taste of one person. The network also learned to describe faces from human ratings, so some habits and prejudices of the raters can still be in it. At the same age, the averages of different backgrounds differ by up to about 1 point.
 The raters took part online and don't stand for the whole world, and two thirds of the 102 people from London were white.

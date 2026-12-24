@@ -40,13 +40,15 @@
     <div class="sum">
       <div class="duo">
         <canvas id="face" aria-hidden="true"></canvas>
-        <div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><mask id="lit"><circle id="arc" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="0 100"/></mask><circle class="ticks" cx="50" cy="50" r="46" pathLength="100"/><circle class="ticks on" cx="50" cy="50" r="46" pathLength="100" mask="url(#lit)"/></svg><p><b id="num"></b>out of 10</p></div>
+        <div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><mask id="lit"><circle id="arc" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="0 100"/></mask><circle class="ticks" cx="50" cy="50" r="46" pathLength="100"/><circle class="ticks on" cx="50" cy="50" r="46" pathLength="100" mask="url(#lit)"/><mask id="rest"><circle id="arc2" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="0 100"/></mask><circle class="ticks could" cx="50" cy="50" r="46" pathLength="100" mask="url(#rest)"/></svg><p><b id="num"></b>out of 10</p></div>
         <div class="acts">
+          <button id="pot" type="button"><span>Potential<small id="potBy"></small></span><b id="potNum"></b></button>
           <div class="go"><button id="exp" class="main">Export</button><button id="again">Scan again</button></div>
           <div id="as" role="group" aria-label="Rated as"><span>Rated as</span><button id="asM" aria-pressed="false">Man</button><button id="asW" aria-pressed="false">Woman</button></div>
         </div>
       </div>
       <div class="panel"><div id="groups"></div><ul id="notes"></ul></div>
+      <div class="panel" id="fixes"><h2 id="fixLead"></h2><ol id="fixList"></ol></div>
     </div>
     <div class="hold" id="explore">
       <div class="stage"><canvas id="photo" role="img" aria-label="Your photo with the selected part drawn on it"></canvas></div>
@@ -64,6 +66,7 @@
       <div>
       <p><strong>The number</strong> uses the whole range from 1 to 10. The middle is about 5. A bit more than one photo in four gets less than 3, about as many get 7 or more, and only one or two in 100 get a 9 or more. Men are compared with men and women with women. If the page picks the wrong one, switch it next to the number. Age is not taken into account, so older faces get lower numbers on average.</p>
       <p><strong>Where it comes from:</strong> one third is measured: all 27 parts together, such as proportions, symmetry, skin and puffiness. Two thirds are the whole face: a small neural network says how close it comes to example faces that count as a clear 10. Those examples are the taste of the person who made this page. What strangers think of a face is not part of the number.</p>
+      <p><strong>Potential</strong> is what this page would give you after the listed fixes. It only counts what can change without surgery, and only as far as that is realistic. Bone, eye distance and nose stay as they are.</p>
       <p><strong>The parts</strong> start from the total and move up or down with what was measured there. How much a part counts depends mostly on how much good-looking and ordinary people differ in it. Symmetry hardly makes a difference there, so it counts little.</p>
       <p><strong>What it gets wrong:</strong> light, angle and expression change the number. Two photos of the same person can differ by a point or more. Hair over the forehead or a phone in front of the face can throw off single measurements. The averages of ethnic backgrounds still differ too: at the same age by up to about 1 point. A single face can be judged unfairly.</p>
       <p><strong>Under 18?</strong> Your face is still growing, and these proportions will keep changing by themselves.</p>

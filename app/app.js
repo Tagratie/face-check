@@ -209,6 +209,14 @@ function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
     i.style.width = g.score*10 + '%'; i.style.setProperty('--i', n); t.append(i); const b = el('b', moving() ? '0.0' : g.score.toFixed(1)); setTimeout(() => countUp(b, g.score, 1100), moving() ? 500+n*120 : 0);
     row.append(el('span', g.name), b, t); return row;
   }));
+  const from = e.overall, to = e.potential, N = e.fixes.length, pot = $('potNum'), late = moving() && !again ? 1500 : 0;
+  pot.textContent = to.toFixed(1); $('potBy').textContent = N ? `with ${N} ${N > 1 ? 'fixes' : 'fix'}` : 'Nothing left to fix'; $('pot').disabled = $('fixes').hidden = !N; $('fixLead').textContent = `How to get to ${to.toFixed(1)}`;
+  $('fixList').replaceChildren(...e.fixes.map((x, n) => {
+    const li = el('li'), b = el('button', null, 'fix'); b.type = 'button'; b.dataset.fix = x.id; li.style.setProperty('--i', n); b.append(el('b', x.name), el('em', '+' + x.gain.toFixed(1)), el('span', x.how));
+    b.addEventListener('click', () => { select(e.items.find(i => i.id === x.id)); toPhoto(); }); li.append(b); return li;
+  }));
+  $('arc2').setAttribute('stroke-dasharray', '0 100'); if (late) pot.textContent = from.toFixed(1);
+  nap(late).then(() => tween(1300, t => { if (shown?.e !== e) return; const q = 1-(1-t)**3; pot.textContent = (from+(to-from)*q).toFixed(1); $('arc2').setAttribute('stroke-dasharray', `0 ${from*10} ${(to-from)*10*q} 100`); }));
   const top = $('face'), cut = portrait(pic, 5/6); top.width = 600; top.height = 720; top.getContext('2d').drawImage(pic.c, ...cut, 0, 0, 600, 720);
   $('notes').replaceChildren(...notes.map(n => el('li', n)));
   $('faces').hidden = faces.length < 2;
@@ -225,6 +233,7 @@ function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
   countUp($('num'), e.overall);
   tween(1600, t => $('arc').setAttribute('stroke-dasharray', `${e.overall*10*(1-(1-t)**3)} 100`)).then(() => { const b = document.querySelector('.ring').getBoundingClientRect(); burst(b.left+b.width/2, b.top+b.height/2, 110); });
 }
+$('pot').addEventListener('click', () => $('fixes').scrollIntoView({ behavior: moving() ? 'smooth' : 'auto', block: innerWidth <= 900 ? 'start' : 'center' }));
 for (const [b, s] of [['asM', 'm'], ['asW', 'w']]) $(b).addEventListener('click', () => { if ($(b).getAttribute('aria-pressed') !== 'true') shown.swap(s); });
 const LABEL = { good: 'Strong point', typical: 'Typical', slight: 'A bit unusual', clear: 'Stands out' }, label = i => LABEL[i.level] + (i.est ? ', estimated' : '');
 const pool = { all: () => [...shown.e.items.filter(i => !i.skipped), ...shown.e.items.filter(i => i.skipped)], off: () => shown.off, good: () => shown.good }, NONE = { off: 'Nothing stands out in this scan.', good: 'No single part is far above the rest in this scan.' };
@@ -262,12 +271,12 @@ function select(i) {
     b.addEventListener('click', () => { const L = list().includes(shown.sel) ? list() : pool.all(), n = L.length; select(L[(L.indexOf(shown.sel)+d+n)%n]); $('nav' + t).focus({ preventScroll: true }); }); nav.append(b); }
   if (i.skipped) kids.push(el('p', `${i.skipped} The total does not need it. A photo from the front with a relaxed face measures everything.`), nav);
   else {
-    const change = i.level === 'clear' || i.level === 'slight', sc = el('div', null, 'scale'), mark = el('u'), band = el('i');
+    const change = i.level === 'clear' || i.level === 'slight', fix = shown.e.fixes.find(x => x.id === i.id), tips = fix && (fix.up ? i.tipsLo : i.tipsHi) || i.tips, sc = el('div', null, 'scale'), mark = el('u'), band = el('i');
     if (i.off) { band.style.left = 0; band.style.width = '33.33%'; }
     mark.style.left = clamp(i.off ? 16.67 + i.z*16.67 : 50 + i.z*16.67, 1, 99) + '%'; sc.append(band, mark);
-    kids.push(el('p', change ? i.text : i.level === 'good' ? `${i.text} People tend to like that.` : 'This is within the typical range. There is nothing to change here.'), sc,
+    kids.push(el('p', change ? i.text : i.level === 'good' ? `${i.text} People tend to like that.` : `This is within the typical range${fix ? ', but it can still get better.' : '. There is nothing to change here.'}`), sc,
       el('p', `You: ${i.est ? 'about ' : ''}${full(i, i.value)}. Typical: ${i.off ? `up to ${f(i.to)}` : `${f(i.from)} to ${f(i.to)}`}. ${care(i.r)}${i.est ? ' Your head was turned, so this is an estimate.' : ''}`, 'small'), nav);
-    if (change) { const ul = el('ul'); ul.append(...i.tips.map(t => el('li', t))); kids.push(el('h4', 'What you can do, if you want to'), ul); }
+    if (change || fix) { const ul = el('ul'); ul.append(...tips.map(t => el('li', t))); kids.push(el('h4', `What you can do, if you want to${fix ? ` (+${fix.gain.toFixed(1)})` : ''}`), ul); }
   }
   $('detail').replaceChildren(...kids); $('detail').classList.add('pop'); scramble(left.firstChild, i.name); if (!i.skipped) countUp(head.lastChild, i.score, 600); animate(); tiles();
 }

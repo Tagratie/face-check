@@ -12,6 +12,9 @@ Double-click `Start Face Check.bat` to run it on this PC. It opens http://localh
 
 The scale uses the whole range from 1 to 10. Men are compared with men and women with women. Age is not taken into account. A serious face loses nothing against a smiling one, a turned head nothing against a front view, and a worse camera or another background hardly changes the number. The example faces and the scale follow the taste of the person who made this page. What human raters think of a face is not part of the number.
 
+### Potential
+The same sum once more, with everything better that a person can change without surgery (`FIX` in `app/score.js`): care, sleep, puffiness, skin, brows, a leaner face, beard or lip liner. How far each one moves is limited. For care, sleep and skin it is about twice what the same people differ from photo to photo, for brows, lips and beard the two or three millimetres they add. The whole face only moves with a leaner face, because nothing else changed it measurably on several photos of the same people. Nobody with an average or lean face is told to lose weight. The number plus the listed fixes is always exactly the potential.
+
 ## The page
 `app/fx.js` draws the start page: the 3D face, the dust and the light. `app/scan.js` is the black screen while a photo is analysed. `app/card.js` draws the picture that Export saves: the face, the number next to it, the areas below. None of them changes a number. `?calm` in the address turns all motion off, for the tests.
 

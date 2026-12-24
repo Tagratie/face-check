@@ -2,8 +2,11 @@ import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.js';
 import { loadNets, findFaces, cut, frame, angle, upright, rate } from './vision.js';
 import { pose, align, measure } from './engine.js';
 import { skin } from './skin.js';
-import { evaluate, isMan } from './score.js';
-import { moving, tween, countUp, scramble, burst, drawFace, rebuild, scanShow, setBusy } from './fx.js';
+import { TRIS } from './mesh.js';
+import { evaluate, isMan, says, full } from './score.js';
+import { moving, tween, countUp, scramble, burst, drawFace, rebuild, setLoad } from './fx.js';
+import { openLab, closeLab, labPhoto, scanShow, tell } from './scan.js';
+import { drawCard, portrait } from './card.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -11,7 +14,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math
 let tracker, stream, shown, last, run = 0;
 
 // ---------- loading ----------
-const say = (t, bad) => { $('status').textContent = t; $('status').classList.toggle('bad', !!bad); };
+const say = (t, bad) => { $('status').textContent = t; $('status').classList.toggle('bad', !!bad); }, fail = t => { closeLab(); say(t, true); };
 const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
 (async () => {
   try {
@@ -21,7 +24,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
     const fetchBytes = async url => {
       got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
-      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[url] += value.length; $('load').value = Math.min(100, Object.values(got).reduce((a, b) => a+b)/TOTAL*100); }
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[url] += value.length; const q = Math.min(1, Object.values(got).reduce((a, b) => a+b)/TOTAL); $('load').value = q*100; setLoad(q*.98); }
       return new Blob(parts, { type: 'application/wasm' });
     };
     const get = url => fetchBytes(url).catch(() => nap(800).then(() => fetchBytes(url)));
@@ -33,7 +36,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
     tracker = await FaceLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1,
       minFaceDetectionConfidence: .2, minFacePresenceConfidence: .2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
-    URL.revokeObjectURL(wasmUrl); $('load').hidden = true; say(''); ready();
+    URL.revokeObjectURL(wasmUrl); $('load').hidden = true; setLoad(1); say(''); ready();
   } catch (e) { console.error(e); say('The face tracker did not load. Check your connection and reload the page.', true); $('load').hidden = true; }
 })();
 
@@ -56,7 +59,8 @@ function study(canvas, f, twice) {
     const b = tracker.detect(c), M = b.faceLandmarks[0];
     if (M && Math.hypot(1-M[1].x-L[1].x, M[1].y-L[1].y) < .08) { const T = b.facialTransformationMatrixes[0].data, n = measure(align(M, W, W, T)); for (const k in m) m[k] = (m[k]+n[k])/2; yaw = (yaw+Math.abs(pose(T).yaw))/2; }
   }
-  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y }; }), yaw, pitch: Math.abs(q.pitch-4), light, lightGap,
+  const [x0, y0] = up.at(0, 0), [x1, y1] = up.at(1, 0), size = Math.hypot(x1-x0, y1-y0); // z is only for the head in 3D while analysing
+  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y, z: p.z*size }; }), yaw, pitch: Math.abs(q.pitch-4), light, lightGap,
     m: { ...m, ...sk },
     smile: (bs.mouthSmileLeft+bs.mouthSmileRight)/2, jaw: bs.jawOpen, blink: (bs.eyeBlinkLeft+bs.eyeBlinkRight)/2 });
 }
@@ -69,13 +73,8 @@ function lastTry(canvas) {
 
 // ---------- camera ----------
 const NEED = 24, KEEP = 4, median = a => a.slice().sort((x, y) => x-y)[a.length >> 1];
-function stopCam() {
-  run++; stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null;
-  for (const i of ['video', 'live', 'coach', 'stop']) $(i).hidden = true;
-  for (const i of ['mesh', 'cam', 'pick']) $(i).hidden = false;
-  setBusy(false); rebuild(); drawFace();
-}
-$('stop').addEventListener('click', stopCam);
+function stopCam() { run++; stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null; $('view').hidden = $('stop').hidden = true; }
+$('stop').addEventListener('click', () => { stopCam(); closeLab(); rebuild(); });
 $('cam').addEventListener('click', async () => {
   if (!navigator.mediaDevices?.getUserMedia) return say('This browser cannot use the camera here. Choose a photo instead.', true);
   const me = ++run; say('Waiting for the camera');
@@ -86,11 +85,8 @@ $('cam').addEventListener('click', async () => {
       : e.name === 'NotFoundError' ? 'No camera found. Choose a photo instead.' : 'The camera could not start. Another app may be using it.', true);
   }
   if (me !== run) return s.getTracks().forEach(t => t.stop());
-  stream = s; say(''); setBusy(true);
-  const v = $('video'), live = $('live'); v.srcObject = s; await v.play();
-  for (const i of ['video', 'live', 'coach', 'stop']) $(i).hidden = false;
-  for (const i of ['mesh', 'cam', 'pick']) $(i).hidden = true;
-  $('prog').style.width = 0;
+  stream = s; say(''); openLab('Show your face to the camera'); $('lab').className = '';
+  const v = $('video'), live = $('live'); v.srcObject = s; $('view').hidden = $('stop').hidden = false; await v.play();
   // Every look at your face counts, from any angle. Good ones count more, so the hints speed it up but never block it.
   const cv = document.createElement('canvas'), good = []; let done = 0, best = [];
   const step = async () => {
@@ -111,12 +107,13 @@ $('cam').addEventListener('click', async () => {
           best.push({ value, r, c }); best.sort((a, b) => b.value-a.value);
         }
       }
-      if ($('hint').textContent !== (hint || 'Hold still')) $('hint').textContent = hint || 'Hold still';
+      tell(hint || 'Hold still');
       live.width = cv.width; live.height = cv.height;
-      if (f) { const g = live.getContext('2d'), pts = r.lm ? r.lm : f.p.map(([x, y]) => ({ x, y })), d = r.lm ? 3 : 9; g.fillStyle = hint ? '#fff' : '#1f6bff'; for (const p of pts) g.fillRect(p.x-d/2, p.y-d/2, d, d); }
+      if (f) { const g = live.getContext('2d'), pts = r.lm ? r.lm : f.p.map(([x, y]) => ({ x, y })), d = (r.lm ? .0035 : .012)*cv.width; g.fillStyle = `rgba(255,255,255,${hint ? .45 : .95})`; for (const p of pts) g.fillRect(p.x-d/2, p.y-d/2, d, d);
+        if (r.lm) { g.strokeStyle = `rgba(255,255,255,${hint ? .12 : .3})`; g.lineWidth = d*.3; g.beginPath(); for (const [a, b, c] of TRIS) { g.moveTo(pts[a].x, pts[a].y); g.lineTo(pts[b].x, pts[b].y); g.lineTo(pts[c].x, pts[c].y); } g.stroke(); } }
       $('prog').style.width = Math.min(100, done/NEED*100) + '%';
       if (done >= NEED) {
-        const nets = []; $('hint').textContent = 'Rating'; await nap(30);
+        const nets = []; tell('Rating'); await nap(30);
         for (const b of best) { nets.push(await rate(b.c, b.r.f, 2)); await nap(0); if (me !== run) return; }
         const net = Object.fromEntries(Object.keys(nets[0]).filter(k => k !== 'turn').map(k => [k, nets.reduce((t, n) => t+n[k], 0)/nets.length])), b = best[0].r;
         const m = good.length < 5 ? b.m : Object.fromEntries(Object.keys(good[0].m).map(k => [k, median(good.map(x => x.m[k]))]));
@@ -132,17 +129,16 @@ $('cam').addEventListener('click', async () => {
 const BIG = 2400; // longest side worked with. Phones can't hold a full 48 megapixel picture in a canvas.
 async function photo(file) {
   if (!file) return;
-  run++; if (stream) stopCam();
-  const me = run; say('Looking for a face'); $('cam').disabled = $('pick').disabled = true;
+  if (stream) stopCam(); const me = ++run; say(''); $('cam').disabled = $('pick').disabled = true; openLab('Looking for a face');
   try {
     let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await viaTag(file); }
     const k = Math.min(1, BIG/Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width*k)); c.height = Math.max(1, Math.round(bmp.height*k));
     const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
-    await nap(30); const found = await findFaces(c); if (me !== run) return;
+    labPhoto(c); await nap(moving() ? 650 : 30); const found = await findFaces(c); if (me !== run) return;
     if (!found.faces.length) found.faces = lastTry(found.canvas);
-    if (!found.faces.length) return say('No face found in this picture. Try one where the face is bigger or brighter.', true);
+    if (!found.faces.length) return fail('No face found in this picture. Try one where the face is bigger or brighter.');
     await open(found.canvas, found.faces, 0, true);
-  } catch (e) { console.error(e); if (me === run) say('That file could not be opened as a picture. Try a JPG or PNG.', true); }
+  } catch (e) { console.error(e); if (me === run) fail('That file could not be opened as a picture. Try a JPG or PNG.'); }
   finally { $('file').value = ''; ready(); }
 }
 // Some browsers can't decode every format directly; an ordinary image tag knows more of them.
@@ -152,11 +148,11 @@ function viaTag(file) {
 }
 // Rates face number n of a picture. auto: nobody picked it, so if it is a child, the next face gets its turn.
 async function open(canvas, faces, n, auto) {
-  const me = run; say('Rating'); await nap(30);
+  const me = run; openLab('Rating'); if (!auto) labPhoto(canvas); tell('Rating'); await nap(30);
   let c = canvas, f = faces[n], net = await rate(c, f);
   if (net.turn[0] < .5) { const z = await findFaces(cut(c, f)); if (z.faces.length) { c = z.canvas; f = z.faces[0]; net = await rate(c, f); } } // only this person lies on the side
   if (me !== run) return;
-  if (net.child > CHILD && faces.length > 1) { if (!auto) { say(''); return 'child'; } if (n+1 < faces.length) return open(canvas, faces, n+1, true); }
+  if (net.child > CHILD && faces.length > 1) { if (!auto) { closeLab(); return 'child'; } if (n+1 < faces.length) return open(canvas, faces, n+1, true); }
   await finish({ ...study(c, f, true), net }, c, faces, n, canvas);
 }
 $('pick').addEventListener('click', () => $('file').click());
@@ -173,15 +169,15 @@ function closeUp(canvas, r) {
   return { c, pts: r.lm && r.lm.map(p => [(p.x-L)*k, (p.y-T)*k]), five: r.f.p.map(([x, y]) => [(x-L)*k, (y-T)*k]), mid: [(r.f.box[0]+r.f.box[2]/2-L)*k, (r.f.box[1]+r.f.box[3]/2-T)*k], wide: Math.max(r.f.box[2], r.f.box[3]*.8)*k };
 }
 async function finish(r, canvas, faces, n = 0, group = canvas) {
-  const me = run, { net } = r, pic = closeUp(canvas, r); $('cam').disabled = $('pick').disabled = true;
-  if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return say('This looks like a young child. Face Check does not rate children.', true); }
-  say(moving() ? (r.lm ? 'Measuring 478 points' : 'Measuring') : '');
-  try { await scanShow(pic); } finally { say(''); ready(); }
-  if (me === run) show(r, pic, canvas, faces, n, group);
+  const me = run, { net } = r; $('cam').disabled = $('pick').disabled = true;
+  if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return fail('This looks like a young child. Face Check does not rate children.'); }
+  r.before = last; const pic = closeUp(canvas, r), found = judge(r, canvas, faces), [x, y, w, h] = r.f.box, five = { five: r.f.p, mid: [x+w/2, y+h/2], wide: Math.max(w, h*.8) };
+  const parts = found.e.items.filter(i => !i.skipped).map(i => ({ name: i.name, value: says(i, i.value), lines: i.lines, spots: i.spots || [], at: place(five, i.spot) }));
+  await scanShow({ canvas, face: r.f, pts: r.lm, parts }, () => { ready(); if (me === run) show(r, found, pic, canvas, faces, n, group); });
 }
-// sex: 'm' or 'w' when someone corrects it with the buttons under the number. Then only the numbers change.
-function show(r, pic, canvas, faces, n, group, sex) {
-  const { m, net } = r; if (sex) net.as = sex; else r.before = last;
+// What the numbers and the notes say. Runs again when someone switches between man and woman.
+function judge(r, canvas, faces) {
+  const { m, net } = r;
   const skip = {}, notes = [], drop = (ids, why) => ids.forEach(i => skip[i] = why);
   const smiling = r.lm ? r.smile > .35 : net.happy > 62;
   if (faces.length > 1) notes.push(`There are ${faces.length} faces in this picture. Pick another one under the photo.`);
@@ -201,15 +197,19 @@ function show(r, pic, canvas, faces, n, group, sex) {
     last = puff.value;
   }
   const off = e.items.filter(i => i.level === 'clear' || i.level === 'slight').sort((a, b) => a.p-b.p), good = e.items.filter(i => i.level === 'good').sort((a, b) => b.p-a.p);
-  const same = sex && e.items.find(i => i.id === shown.sel.id);
-  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap: s => show(r, pic, canvas, faces, n, group, s) };
+  return { e, notes, off, good };
+}
+function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
+  const { net } = r, same = again && e.items.find(i => i.id === shown.sel.id);
+  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap: s => { net.as = s; show(r, judge(r, canvas, faces), pic, canvas, faces, n, group, true); } };
   $('asM').setAttribute('aria-pressed', String(isMan(net))); $('asW').setAttribute('aria-pressed', String(!isMan(net)));
   $('num').textContent = e.overall.toFixed(1);
   $('groups').replaceChildren(...e.groups.filter(g => g.score != null).map((g, n) => {
     const row = el('div', null, 'g'), t = el('span', null, 't'), i = el('i');
-    i.style.width = g.score*10 + '%'; i.style.setProperty('--i', n); t.append(i);
-    row.append(el('span', g.name), t, el('b', g.score.toFixed(1))); return row;
+    i.style.width = g.score*10 + '%'; i.style.setProperty('--i', n); t.append(i); const b = el('b', moving() ? '0.0' : g.score.toFixed(1)); setTimeout(() => countUp(b, g.score, 1100), moving() ? 500+n*120 : 0);
+    row.append(el('span', g.name), b, t); return row;
   }));
+  const top = $('face'), cut = portrait(pic, 5/6); top.width = 600; top.height = 720; top.getContext('2d').drawImage(pic.c, ...cut, 0, 0, 600, 720);
   $('notes').replaceChildren(...notes.map(n => el('li', n)));
   $('faces').hidden = faces.length < 2;
   $('faces').replaceChildren(...(faces.length < 2 ? [] : faces.slice(0, 12).map((f, j) => {
@@ -221,9 +221,9 @@ function show(r, pic, canvas, faces, n, group, sex) {
     ? 'The ones with a bright edge are the least typical. Most faces have a few. Different is not wrong.'
     : 'Nothing stands out in this scan.');
   $('start').hidden = true; $('result').hidden = false;
-  select(same || off[0] || good[0] || e.items.find(i => !i.skipped) || e.items[0]); if (!sex) { scrollTo(0, 0); $('rh').focus({ preventScroll: true }); }
+  select(same || off[0] || good[0] || e.items.find(i => !i.skipped) || e.items[0]); if (!again) { scrollTo(0, 0); $('rh').focus({ preventScroll: true }); }
   countUp($('num'), e.overall);
-  tween(1600, t => $('arc').setAttribute('stroke-dasharray', `${e.overall*10*(1-(1-t)**3)} 100`)).then(() => { const b = document.querySelector('.ring').getBoundingClientRect(); burst(b.left+b.width/2, b.top+b.height/2, 130); });
+  tween(1600, t => $('arc').setAttribute('stroke-dasharray', `${e.overall*10*(1-(1-t)**3)} 100`)).then(() => { const b = document.querySelector('.ring').getBoundingClientRect(); burst(b.left+b.width/2, b.top+b.height/2, 110); });
 }
 for (const [b, s] of [['asM', 'm'], ['asW', 'w']]) $(b).addEventListener('click', () => { if ($(b).getAttribute('aria-pressed') !== 'true') shown.swap(s); });
 const LABEL = { good: 'Strong point', typical: 'Typical', slight: 'A bit unusual', clear: 'Stands out' }, label = i => LABEL[i.level] + (i.est ? ', estimated' : '');
@@ -255,7 +255,7 @@ $('fMap').addEventListener('click', () => { shown.map = !shown.map; animate(); t
 const care = r => r >= 8 ? 'Counts a lot.' : r >= 3 ? 'Counts a fair amount.' : 'Counts a little.';
 function select(i) {
   shown.sel = i; shown.map = false;
-  const head = el('div', null, 'dh'), left = el('div'), kids = [head], pc = i.unit.startsWith('of face'), f = v => (pc ? (v*100).toFixed(1) : v.toFixed(i.dp)) + (pc ? '%' : '');
+  const head = el('div', null, 'dh'), left = el('div'), kids = [head], f = v => says(i, v);
   left.append(el('h3', i.name), el('p', i.skipped ? 'Not visible in this photo' : label(i), 'small')); head.append(left, el('b', i.skipped ? 'n/a' : i.score.toFixed(1)));
   const nav = el('div', null, 'nav');
   for (const [t, d] of [['Previous', -1], ['Next', 1]]) { const b = el('button', t); b.type = 'button'; b.id = 'nav' + t;
@@ -266,7 +266,7 @@ function select(i) {
     if (i.off) { band.style.left = 0; band.style.width = '33.33%'; }
     mark.style.left = clamp(i.off ? 16.67 + i.z*16.67 : 50 + i.z*16.67, 1, 99) + '%'; sc.append(band, mark);
     kids.push(el('p', change ? i.text : i.level === 'good' ? `${i.text} People tend to like that.` : 'This is within the typical range. There is nothing to change here.'), sc,
-      el('p', `You: ${i.est ? 'about ' : ''}${f(i.value)} ${i.unit}. Typical: ${i.off ? `up to ${f(i.to)}` : `${f(i.from)} to ${f(i.to)}`}. ${care(i.r)}${i.est ? ' Your head was turned, so this is an estimate.' : ''}`, 'small'), nav);
+      el('p', `You: ${i.est ? 'about ' : ''}${full(i, i.value)}. Typical: ${i.off ? `up to ${f(i.to)}` : `${f(i.from)} to ${f(i.to)}`}. ${care(i.r)}${i.est ? ' Your head was turned, so this is an estimate.' : ''}`, 'small'), nav);
     if (change) { const ul = el('ul'); ul.append(...i.tips.map(t => el('li', t))); kids.push(el('h4', 'What you can do, if you want to'), ul); }
   }
   $('detail').replaceChildren(...kids); $('detail').classList.add('pop'); scramble(left.firstChild, i.name); if (!i.skipped) countUp(head.lastChild, i.score, 600); animate(); tiles();
@@ -282,10 +282,10 @@ let paintRun = 0; // a newer selection cancels the drawing of the older one
 function animate() { const me = ++paintRun; tween(shown.map ? 1500 : 650, t => { if (me === paintRun && shown) paint(1-(1-t)**3); }); }
 function paint(grow = 1) {
   const { pic, sel, map, e } = shown, c = $('photo'), g = c.getContext('2d'), P = pic.pts; c.width = pic.c.width; c.height = pic.c.height; g.drawImage(pic.c, 0, 0); g.lineCap = 'round';
-  if (P) { g.fillStyle = 'rgba(255,255,255,.7)'; for (let n = 0; n < 468; n++) g.fillRect(P[n][0]-1, P[n][1]-1, 2.4, 2.4); }
+  if (P) { g.fillStyle = 'rgba(255,255,255,.55)'; for (let n = 0; n < 468; n++) g.fillRect(P[n][0]-1, P[n][1]-1, 2.4, 2.4); }
   const items = map ? e.items : [sel], N = items.length, thin = map ? .45 : 1;
-  for (const [col, wd, blur] of [['#1f6bff', 14, 46], ['#1f6bff', 11, 18], ['#fff', 4.5, 0]]) {
-    g.strokeStyle = g.fillStyle = col; g.lineWidth = wd*thin; g.shadowColor = '#1f6bff'; g.shadowBlur = blur*thin;
+  for (const [col, wd, blur] of [['rgba(0,0,0,.35)', 13, 0], ['#fff', 5, 44], ['#fff', 4.5, 14]]) {
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = wd*thin; g.shadowColor = '#fff'; g.shadowBlur = blur*thin;
     if (!P) { // side view: only eyes, nose and mouth are known, so a ring shows where the part is
       for (const [x, y] of pic.five) { g.beginPath(); g.arc(x, y, wd*.5, 0, 7); g.fill(); }
       for (const k of new Set(items.filter(i => !map || !i.skipped).map(i => i.spot))) { const [x, y, R] = place(pic, k); g.beginPath(); g.arc(x, y, R*(1.6-.6*grow), 0, 6.2832*grow); g.stroke(); }
@@ -301,4 +301,18 @@ function paint(grow = 1) {
   g.shadowBlur = 0;
   c.setAttribute('aria-label', `Your photo with ${map ? 'all parts' : sel.name.toLowerCase()} drawn on it`);
 }
+
+// ---------- export ----------
+const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1; // there pictures are saved through the share menu
+let file;
+const canSend = () => { try { return !!navigator.canShare?.({ files: [file] }); } catch { return false; } }, send = () => navigator.share({ files: [file] }).catch(() => {});
+$('exp').addEventListener('click', async () => {
+  const { e, pic } = shown, blob = await new Promise(done => drawCard(pic, e.overall, e.groups.filter(g => g.score != null)).toBlob(done, 'image/png')), url = URL.createObjectURL(blob), menu = APPLE;
+  file = new File([blob], `face-check-${e.overall.toFixed(1)}.png`, { type: 'image/png' }); URL.revokeObjectURL($('card').src); $('card').src = url;
+  const share = canSend(); $('send').hidden = !share || !menu && !matchMedia('(pointer:coarse)').matches; $('send').textContent = menu ? 'Save or share' : 'Share'; $('out').showModal();
+  if (menu) { $('saved').textContent = share ? '' : 'Hold the picture to save it.'; if (share) send(); }
+  else { const a = el('a'); a.href = url; a.download = file.name; a.click(); $('saved').textContent = 'Saved to your downloads.'; }
+});
+$('send').addEventListener('click', send); $('shut').addEventListener('click', () => $('out').close()); $('out').addEventListener('click', e => { if (e.target === $('out')) $('out').close(); });
+
 $('again').addEventListener('click', () => { $('result').hidden = true; $('start').hidden = false; shown = null; $('photo').width = 0; rebuild(); drawFace(); scrollTo(0, 0); });

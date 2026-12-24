@@ -100,6 +100,9 @@ export const FEATURES = [
   tipsHi:['Nothing to change.'],tipsLo:['A fresh haircut makes the biggest difference. Ask for a shape that suits your face.','Tidy the brows. If you have a beard, give it a clean line on the cheeks and neck.','Cleanse, moisturise and use sunscreen every day.','Take the photo again in soft daylight. Messy light looks like messy skin.']},
 ];
 
+// A measured value as text, like 78.2% or 0.87. full() adds its unit.
+export const says = (f, v) => f.unit.startsWith('of face') ? (v*100).toFixed(1)+'%' : v.toFixed(f.dp);
+export const full = (f, v) => says(f, v)+(f.unit[0] === '%' ? '' : ' ')+f.unit;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), one = v => Math.round(v*10)/10;
 // Straight lines between the points of a table [[x, y], ...], flat beyond its ends.
 const along = (T, x) => { let i = 1; while (i < T.length-1 && x > T[i][0]) i++; const [a, b] = T[i-1], [c, d] = T[i]; return b + (d-b)*clamp((x-a)/(c-a), 0, 1); };

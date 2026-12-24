@@ -44,12 +44,23 @@ async function photoFlow() {
     const sex = () => b.js(`[asM,asW].map(x=>x.getAttribute('aria-pressed')==='true')`), other = `(asM.getAttribute('aria-pressed')==='true'?asW:asM).click()`, s0 = await sex(), p0 = await b.js(`document.querySelector('.tile[aria-pressed=true]').dataset.id`); await b.js(other); await b.sleep(700); const s1 = await sex(), n1 = await b.js('+num.textContent'), p1 = await b.js(`document.querySelector('.tile[aria-pressed=true]').dataset.id`); await b.js(other); await b.sleep(700);
     t('man/woman switch recalculates and goes back', s0[0] !== s0[1] && s1[0] === s0[1] && s1[1] === s0[0] && n1 !== F.n && p0 === p1 && await b.js('+num.textContent') === F.n, `${F.n} then ${n1}`);
     t('same photo gives same score', (await see(b, 'front.png')).n === F.n);
+    const top = await b.js(`(()=>{const p=photo.getBoundingClientRect(),r=document.querySelector('.ring').getBoundingClientRect();return {side:r.left-p.right,high:p.top,level:r.top<p.bottom&&r.bottom>p.top}})()`); t('face on top, score right next to it', top.side > 0 && top.side < 260 && top.high < 120 && top.level, JSON.stringify(top));
+    await exported(b, F.n, 'export');
     await b.size(375, 812, true); await b.sleep(300); t('no sideways scroll on phone (result)', await b.js('document.documentElement.scrollWidth<=375')); await b.shot(out+'/phone_result.png', true);
+    const duo = await b.js(`(()=>{const p=face.getBoundingClientRect(),r=document.querySelector('.ring').getBoundingClientRect();return p.top+scrollY<60&&p.width>120&&r.left>=p.right&&r.top<p.bottom})()`); t('phone: face on top, score right next to it', duo); await exported(b, F.n, 'phone_export');
     await b.js('again.click()'); await b.sleep(200); t('no sideways scroll on phone (start)', await b.js('document.documentElement.scrollWidth<=375')); await b.shot(out+'/phone_start.png', true);
     t('uploads to other sites are blocked', await b.js(`fetch('https://example.com/',{mode:'no-cors'}).then(()=>false,()=>true)`)); b.reqs.splice(0, b.reqs.length, ...b.reqs.filter(u => u !== 'https://example.com/')); const k = b.logs.findIndex(l => /example\.com/.test(l)); if (k >= 0) b.logs.length = k;
     t('nothing leaves this PC', b.reqs.every(u => u.startsWith(BASE) || /^(blob:|data:|about:)/.test(u)), b.reqs.filter(u => !/localhost|^blob|^data|^about/.test(u)).join()); const L = b.logs.filter(l => !/INFO|createImageBitmap|InvalidStateError|decod/i.test(l)); t('no script errors', !L.length, L.join('\n'));
     await b.go(BASE+'privacy.html'); t('privacy page works on phone', await b.js(`document.querySelectorAll('h2').length===4&&document.documentElement.scrollWidth<=375`)); await b.shot(out+'/privacy.png', true);
   } finally { await b.close(); }
+}
+// Presses Export: a picture with the right name and content has to land in the downloads.
+async function exported(b, n, name) {
+  const dir = path.resolve(out, 'dl_'+name); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir); await b.cdp('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dir });
+  await b.js(`document.getElementById('exp').click()`); await b.until(`document.getElementById('out').open&&card.complete&&card.naturalWidth>0`, 8000); let L = []; for (let i = 0; i < 40 && !L.some(f => f.endsWith('.png')); i++) { await b.sleep(100); L = fs.readdirSync(dir); }
+  const see = await b.js(`(async()=>{const c=document.createElement('canvas'),g=c.getContext('2d');c.width=card.naturalWidth;c.height=card.naturalHeight;g.drawImage(card,0,0);const at=(x,y)=>[...g.getImageData(c.width*x|0,c.height*y|0,1,1).data].slice(0,3).reduce((a,b)=>a+b)/3,r=card.getBoundingClientRect();return {w:c.width,h:c.height,corner:at(.99,.99),face:at(.27,.3),fits:r.left>=0&&r.right<=innerWidth&&shut.getBoundingClientRect().bottom<=innerHeight,say:saved.textContent}})()`);
+  t(name+' saves a picture', L.join() === `face-check-${n.toFixed(1)}.png` && see.w === 1620 && see.h === 2025 && see.corner < 25 && see.face > 40 && see.fits && /downloads/.test(see.say), L.join()+' '+JSON.stringify(see)); await b.shot(`${out}/${name}.png`);
+  await b.js(`shut.click()`); t(name+' closes again', await b.js(`!document.getElementById('out').open`));
 }
 // Every angle, size and state of the same person: always a score, and for the same photo nearly the same one.
 async function angleFlow() {
@@ -77,10 +88,13 @@ async function motionFlow() {
     await b.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }); await b.size(1280, 860); await start(b);
     const pic = `mesh.toDataURL().length+mesh.toDataURL().slice(-3000)`; await b.sleep(2600); const a = await b.js(pic); await b.shot(out+'/m_start.png'); await b.sleep(400); t('face moves', a !== await b.js(pic));
     console.log('frames per second, no graphics card:', await b.js(`new Promise(r=>{let n=0,t=performance.now();const f=()=>{n++;performance.now()-t<1500?requestAnimationFrame(f):r(Math.round(n/1.5))};f()})`));
-    await file(b, 'front.png'); await b.until('!scan.hidden'); await b.sleep(700); await b.shot(out+'/m_scan.png'); await b.until('!result.hidden'); await b.sleep(700); await b.shot(out+'/m_mid.png'); await b.sleep(3500);
+    const types = []; for (const x of ['window', 'document', 'document.body', 'document.querySelector("main")', 'mesh', 'cam']) { const { result } = await b.cdp('Runtime.evaluate', { expression: x }); types.push(...(await b.cdp('DOMDebugger.getEventListeners', { objectId: result.objectId })).listeners.map(l => l.type)); }
+    t('nothing follows the mouse or pops on a click', !types.some(x => /pointer|mouse|touch/.test(x)), [...new Set(types)].join());
+    await file(b, 'front.png'); await b.until('!skip.hidden'); t('the page behind the analysis is locked', await b.js(`document.querySelector('main').inert&&!lab.hidden`)); await b.sleep(1100); await b.shot(out+'/m_scan.png'); await b.sleep(1100); await b.shot(out+'/m_head.png'); await b.sleep(1700); await b.shot(out+'/m_parts.png'); await b.until('!result.hidden'); await b.sleep(700); await b.shot(out+'/m_mid.png'); await b.sleep(3500);
     t('count ends on the real score', await b.js(`Math.abs(parseFloat(arc.getAttribute('stroke-dasharray'))/10-num.textContent)<.06`), await b.js('num.textContent'));
     for (let i = 0; i < 8; i++) await b.js(`navNext.click()`); await b.sleep(1200); t('fast clicking settles', await b.js(`detail.querySelector('h3').textContent===document.querySelector('.tile[aria-pressed=true]').firstChild.textContent`)); await b.js('scrollTo(0,500)'); await b.sleep(500); await b.shot(out+'/m_explore.png');
-    await b.js('again.click()'); await file(b, 'side.png'); await b.until('!scan.hidden'); await b.sleep(900); await b.shot(out+'/m_side.png'); await b.until('!result.hidden');
+    t('analysis screen is gone afterwards', await b.js(`lab.hidden&&!document.querySelector('main').inert`));
+    await b.js('again.click()'); await file(b, 'side.png'); await b.until('!skip.hidden'); await b.sleep(900); await b.shot(out+'/m_side.png'); await b.js('skip.click()'); let quick = true; try { await b.until('!result.hidden', 1500); } catch { quick = false; } t('skip jumps to the result', quick); await b.until('lab.hidden', 4000);
     t('no animation button', await b.js(`!document.getElementById('motion')`)); t('still running although the system says reduce', await b.js(`matchMedia('(prefers-reduced-motion:reduce)').matches&&document.getAnimations().some(a=>a.playState==='running')`)); await b.js('again.click()'); await b.size(375, 812, true); await b.sleep(2500); t('no sideways scroll on phone (moving)', await b.js('document.documentElement.scrollWidth<=375')); await b.shot(out+'/m_phone.png');
     const L = b.logs.filter(l => !/INFO/.test(l)); t('no script errors with motion', !L.length, L.join());
   } finally { await b.close(); }

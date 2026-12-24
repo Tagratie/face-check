@@ -6,11 +6,14 @@ Double-click `Start Face Check.bat` to run it on this PC. It opens http://localh
 
 ## How a photo gets its number
 1. `app/vision.js` finds every face with YuNet, at any angle, tilt and size, and turns the main one upright.
-2. The rating network `app/vendor/rater.onnx` looks at the whole face. It says how close it comes to example faces that count as a clear 10, and whether to compare it with men or with women. If it picks the wrong one, there is a switch under the number.
+2. The rating network `app/vendor/rater.onnx` looks at the whole face. It says how close it comes to example faces that count as a clear 10, and whether to compare it with men or with women. If it picks the wrong one, there is a switch next to the number.
 3. `app/engine.js` and `app/skin.js` measure 27 parts from MediaPipe's 478 points. A photo is measured twice, once mirrored, and the average counts. From the side only some of them can be measured.
 4. `app/score.js` puts the total together: two thirds the whole face, one third all parts, each scored by how good it looks. It also picks the words and tips. `app/norms.js` holds what is usual at each head turn, and the scale.
 
 The scale uses the whole range from 1 to 10. Men are compared with men and women with women. Age is not taken into account. A serious face loses nothing against a smiling one, a turned head nothing against a front view, and a worse camera or another background hardly changes the number. The example faces and the scale follow the taste of the person who made this page. What human raters think of a face is not part of the number.
+
+## The page
+`app/fx.js` draws the start page: the 3D face, the dust and the light. `app/scan.js` is the black screen while a photo is analysed. `app/card.js` draws the picture that Export saves: the face, the number next to it, the areas below. None of them changes a number. `?calm` in the address turns all motion off, for the tests.
 
 Everything runs in the browser. Photos never leave the device. The site is static, so any https host works.
 

@@ -1,114 +1,161 @@
-// Turns measurements into a 1-10 evaluation. `mid` and `sd` come from tests/calibrate.mjs
-// (513 frontal portraits), widened where features vary a lot with ancestry and age.
-// kind 'off': only distance above zero counts. kind 'two': both directions count.
-const eyes=[[33,133],[362,263]];
+// Turns the network's rating and the measurements into numbers from 1 to 10, words and tips.
+// The total: 70 to 80% the whole face as the network sees it (from any angle), 20 to 30% all single parts together.
+// A part is measured, compared with everyday people (norms.js) and scored by how good it looks. Measuring needs both halves
+// of the face, so on turned heads the network's own estimate steps in for every part it can judge well from there.
+import { NORMS, TURN, QP, SCALE, EVEN, WHOLE } from './norms.js';
+
+const eyes = [[33,133],[362,263]];
+// max: how far the head may be turned (degrees) before this can't be measured any more. est: how far the network's estimate is good
+// enough. Checked on 102 people: estimate from the side against the measurement from the front. spot: where it is, for side views.
 export const FEATURES = [
- {id:'symmetry',name:'Overall symmetry',group:'Symmetry',kind:'off',mid:.76,sd:.32,w:3,unit:'% offset',dp:2,lines:[[10,152]],
+ {id:'symmetry',name:'Overall symmetry',group:'Symmetry',max:12,spot:'face',unit:'% offset',dp:2,lines:[[10,152]],
   hi:'The two halves of your face differ more than usual.',
   tips:['Part your hair on the other side. An off-centre part draws the eye away from the midline.','If you always chew on one side or rest your chin on one hand, even it out. It eases muscle tension, though it will not move bone.','If you want it looked at properly, a dentist or orthodontist can check whether your bite is part of it.']},
- {id:'eyeLevel',name:'Eye level',group:'Symmetry',kind:'off',mid:.24,sd:.26,w:1,unit:'% offset',dp:2,lines:[[33,263]],
+ {id:'eyeLevel',name:'Eye level',group:'Symmetry',max:12,spot:'eyes',unit:'% offset',dp:2,lines:[[33,263]],
   hi:'One eye sits higher than the other.',tips:['Glasses can be adjusted at an optician so the frame sits level with your eyes.','A tiny head tilt evens it out in photos.']},
- {id:'browLevel',name:'Eyebrow level',group:'Symmetry',kind:'off',mid:.62,sd:.60,w:1,unit:'% offset',dp:2,lines:[[105,334]],
+ {id:'browLevel',name:'Eyebrow level',group:'Symmetry',max:12,spot:'brow',unit:'% offset',dp:2,lines:[[105,334]],
   hi:'One eyebrow sits higher than the other.',tips:['Shape the higher brow from its top edge, or fill the lower one slightly along the top.','Many people lift one brow without noticing. Relax your forehead and scan again.']},
- {id:'mouthLevel',name:'Mouth level',group:'Symmetry',kind:'off',mid:.52,sd:.58,w:1,unit:'% offset',dp:2,lines:[[61,291]],
+ {id:'mouthLevel',name:'Mouth level',group:'Symmetry',max:12,spot:'mouth',unit:'% offset',dp:2,lines:[[61,291]],
   hi:'One corner of your mouth sits higher.',tips:['Check that your face was fully relaxed. A half smile does this.','If it has always been there it is ordinary variation. If it came on suddenly, get medical help straight away.']},
- {id:'noseCentre',name:'Nose centring',group:'Symmetry',kind:'off',mid:.34,sd:.40,w:1,unit:'% offset',dp:2,lines:[[168,2]],
+ {id:'noseCentre',name:'Nose centring',group:'Symmetry',max:12,spot:'nose',unit:'% offset',dp:2,lines:[[168,2]],
   hi:'Your nose sits to one side of the midline.',tips:['Turning your face slightly to one side hides it completely in photos. Try both.','If one nostril is often blocked, an ear, nose and throat doctor can check the septum.']},
- {id:'chinCentre',name:'Chin centring',group:'Symmetry',kind:'off',mid:.78,sd:.75,w:1,unit:'% offset',dp:2,lines:[[2,152]],
+ {id:'chinCentre',name:'Chin centring',group:'Symmetry',max:12,spot:'chin',unit:'% offset',dp:2,lines:[[2,152]],
   hi:'Your chin sits to one side of the midline.',tips:['A beard can be trimmed a little fuller on the shorter side.','If your jaw clicks, hurts or your bite feels off, ask a dentist. Otherwise it needs nothing.']},
 
- {id:'faceRatio',name:'Face width to length',group:'Proportions',kind:'two',mid:.835,sd:.037,w:2,unit:'ratio',dp:2,lines:[[234,454],[10,152]],
+ {id:'faceRatio',name:'Face width to length',group:'Proportions',max:25,est:90,spot:'face',unit:'times as wide as long',dp:2,lines:[[234,454],[10,152]],
   hi:'Your face is wide for its length.',lo:'Your face is long for its width.',
   tipsHi:['Add height on top and keep the sides short or tucked back. That lengthens the shape more than anything else.','Angular or rectangular glasses work better than small round ones.','Facial hair kept short on the cheeks and longer at the chin adds length.','Cheekbone width is bone, so losing weight will not change it much.'],
   tipsLo:['Add volume at the sides and avoid extra height on top. A fringe shortens the face quickly.','Wider or deeper glasses frames break up the length.','Keep a beard fuller at the sides and short under the chin.']},
- {id:'jaw',name:'Jaw width',group:'Proportions',kind:'two',mid:.91,sd:.019,w:1.5,unit:'of face width',dp:2,lines:[[58,288]],
+ {id:'jaw',name:'Jaw width',group:'Proportions',max:25,est:60,spot:'face',unit:'of face width',dp:2,lines:[[58,288]],
   hi:'Your jaw is wide compared with your cheekbones.',lo:'Your jaw is narrow compared with your cheekbones.',
   tipsHi:['Layers or texture around the cheekbones balance a strong jaw.','If you clench or grind your teeth, the chewing muscles get bigger. A dentist can fit a night guard.'],
   tipsLo:['A beard with fuller sides adds width at the jaw.','Hair that ends around the jawline adds width there too.']},
- {id:'lowerFace',name:'Lower face taper',group:'Proportions',kind:'two',mid:.71,sd:.019,w:1,unit:'of face width',dp:2,lines:[[136,365]],
+ {id:'lowerFace',name:'Lower face taper',group:'Proportions',max:25,spot:'chin',unit:'of face width',dp:2,lines:[[136,365]],
   hi:'Your lower face is full and tapers less.',lo:'Your lower face tapers sharply to the chin.',
   tipsHi:['A crisp beard line, or a clean shave with a neat neckline, defines the edge.','Camera slightly above eye level gives a sharper jawline in photos.','See the puffiness section. Some of this can be fluid that comes and goes.'],
   tipsLo:['Stubble or a short full beard adds weight to the lower face.','Chin-length hair fills the space beside the jaw.']},
- {id:'midface',name:'Midface length',group:'Proportions',kind:'two',mid:.286,sd:.014,w:1,unit:'of face length',dp:2,lines:[[168,2]],
+ {id:'midface',name:'Midface length',group:'Proportions',max:25,est:60,spot:'nose',unit:'of face length',dp:2,lines:[[168,2]],
   hi:'Your midface, from eyes to nose base, is long.',lo:'Your midface, from eyes to nose base, is short.',
   tipsHi:['Glasses with a lower bridge visually shorten the midface.','A moustache or blush placed across the cheeks breaks up the length.'],
   tipsLo:['Glasses with a high or clear bridge lengthen the midface.','Keeping hair off the forehead opens the upper face.']},
- {id:'lowerThird',name:'Lower third',group:'Proportions',kind:'two',mid:.42,sd:.019,w:1,unit:'of face length',dp:2,lines:[[2,152]],
+ {id:'lowerThird',name:'Lower third',group:'Proportions',max:40,est:90,spot:'chin',unit:'of face length',dp:2,lines:[[2,152]],
   hi:'The part from your nose to your chin is long.',lo:'The part from your nose to your chin is short.',
   tipsHi:['A moustache or short beard divides the area.','Volume at the crown balances a longer lower face.'],
   tipsLo:['A beard kept slightly longer at the chin adds length.','If your teeth are worn or you overclose, a dentist can check your bite height.']},
- {id:'chin',name:'Chin height',group:'Proportions',kind:'two',mid:.22,sd:.021,w:.7,unit:'of face length',dp:2,lines:[[17,152]],
+ {id:'chin',name:'Chin height',group:'Proportions',max:40,est:90,spot:'chin',unit:'of face length',dp:2,lines:[[17,152]],
   hi:'Your chin is tall.',lo:'Your chin is short.',
-  tipsHi:['Stubble or a short beard softens a tall chin.'],tipsLo:['A goatee or fuller chin beard adds height.','Holding your head slightly forward and down shows more chin in photos.']},
+  tipsHi:['Stubble or a short beard softens a tall chin.','A camera at eye level, not from below, keeps the chin in proportion.'],tipsLo:['A goatee or fuller chin beard adds height.','Holding your head slightly forward and down shows more chin in photos.']},
 
- {id:'eyeSpacing',name:'Eye spacing',group:'Eyes and brows',kind:'two',mid:.241,sd:.015,w:1.3,unit:'of face width',dp:2,lines:[[133,362]],
+ {id:'eyeSpacing',name:'Eye spacing',group:'Eyes and brows',max:18,est:60,spot:'eyes',unit:'of face width',dp:2,lines:[[133,362]],
   hi:'Your eyes are set wide apart.',lo:'Your eyes are set close together.',
   tipsHi:['Let brows start slightly closer to the nose.','Glasses with a dark or thick bridge bring the eyes together.'],
   tipsLo:['Clean up the inner ends of the brows to open the space.','Glasses with a clear or thin bridge spread the eyes.','Close-up selfies exaggerate this. Step back and scan again.']},
- {id:'eyeWidth',name:'Eye size',group:'Eyes and brows',kind:'two',mid:.185,sd:.013,w:1,unit:'of face width',dp:2,lines:eyes,
+ {id:'eyeWidth',name:'Eye size',group:'Eyes and brows',max:25,est:90,spot:'eyes',unit:'of face width',dp:2,lines:eyes,
   hi:'Your eyes are large for your face.',lo:'Your eyes are small for your face.',
   tipsHi:['Nothing to balance here unless you want to. Heavier frames calm it down.'],
   tipsLo:['Tidy brows and curled lashes open the eyes.','If you wear strong minus lenses, thinner high-index lenses or contacts stop them shrinking your eyes.']},
- {id:'eyeOpen',name:'Eye openness',group:'Eyes and brows',kind:'two',mid:.32,sd:.055,w:.8,unit:'height to width',dp:2,lines:[[159,145],[386,374]],
+ {id:'eyeOpen',name:'Eye openness',group:'Eyes and brows',max:40,est:60,spot:'eyes',unit:'times as high as wide',dp:2,lines:[[159,145],[386,374]],
   hi:'Your eyes are very open.',lo:'Your eyelids sit low, which can look tired.',
   tipsHi:['Check that you were not opening your eyes wide for the camera.'],
   tipsLo:['Short sleep, allergies, salt and alcohol all make lids puffy. Compare a rested day.','Bright light makes you squint. Scan again in soft light.','If a lid droops into your view, or it is new, see an eye doctor.']},
- {id:'eyeTilt',name:'Eye tilt',group:'Eyes and brows',kind:'two',mid:3.2,sd:2.6,w:.6,unit:'degrees',dp:1,lines:eyes,
+ {id:'eyeTilt',name:'Eye tilt',group:'Eyes and brows',max:30,est:60,spot:'eyes',unit:'degrees',dp:1,lines:eyes,
   hi:'Your eyes tilt upward at the outer corners.',lo:'Your eyes tilt downward at the outer corners.',
   tipsHi:['Straighter brows balance a strong upward tilt.'],tipsLo:['Let the brow tail end a little higher.','Glasses with lifted outer corners raise the line.']},
- {id:'browHeight',name:'Eyebrow height',group:'Eyes and brows',kind:'two',mid:.10,sd:.016,w:.8,unit:'of face length',dp:2,lines:[[105,159],[334,386]],
+ {id:'browHeight',name:'Eyebrow height',group:'Eyes and brows',max:45,est:90,spot:'brow',unit:'of face length',dp:2,lines:[[105,159],[334,386]],
   hi:'Your eyebrows sit high above your eyes.',lo:'Your eyebrows sit low, close to your eyes.',
   tipsHi:['Shape from above, never from below.','Relax your forehead and scan again. Raised brows are easy to miss.'],tipsLo:['Tidy the underside of the brow to open the space.']},
 
- {id:'noseWidth',name:'Nose width',group:'Nose and mouth',kind:'two',mid:.275,sd:.028,w:1,unit:'of face width',dp:2,lines:[[64,294]],
+ {id:'noseWidth',name:'Nose width',group:'Nose and mouth',max:25,est:90,spot:'nose',unit:'of face width',dp:2,lines:[[64,294]],
   hi:'Your nose is wide for your face.',lo:'Your nose is narrow for your face.',
   tipsHi:['Phone cameras up close make a nose look clearly wider. Use arm\'s length or more, then zoom.','Glasses that sit clear of the nose, or a moustache, shift the balance.'],
   tipsLo:['Nothing to fix. Thinner frames keep the balance.']},
- {id:'mouthWidth',name:'Mouth width',group:'Nose and mouth',kind:'two',mid:.38,sd:.028,w:.8,unit:'of face width',dp:2,lines:[[61,291]],
+ {id:'mouthWidth',name:'Mouth width',group:'Nose and mouth',max:30,est:90,spot:'mouth',unit:'of face width',dp:2,lines:[[61,291]],
   hi:'Your mouth is wide for your face.',lo:'Your mouth is narrow for your face.',
   tipsHi:['A fuller moustache or beard balances it.'],tipsLo:['Keep a moustache trimmed clear of the corners.','A relaxed smile widens it straight away.']},
- {id:'lipFull',name:'Lip fullness',group:'Nose and mouth',kind:'two',mid:.08,sd:.019,w:.6,unit:'of face length',dp:2,lines:[[0,17]],
+ {id:'lipFull',name:'Lip fullness',group:'Nose and mouth',max:40,est:90,spot:'mouth',unit:'of face length',dp:2,lines:[[0,17]],
   hi:'Your lips are full for your face.',lo:'Your lips are thin for your face.',
   tipsHi:['Nothing to fix. Lip balm keeps them even.'],tipsLo:['Pressed lips measure thinner. Relax your mouth and scan again.','Balm with sunscreen helps, because dry lips look thinner.','Trim a moustache off the upper lip.']},
- {id:'lipRatio',name:'Upper to lower lip',group:'Nose and mouth',kind:'two',mid:.60,sd:.12,w:.5,unit:'ratio',dp:2,lines:[[0,13],[14,17]],
+ {id:'lipRatio',name:'Upper to lower lip',group:'Nose and mouth',max:30,spot:'mouth',unit:'times the lower lip',dp:2,lines:[[0,13],[14,17]],
   hi:'Your upper lip is full compared with the lower one.',lo:'Your upper lip is thin compared with the lower one.',
   tipsHi:['Nothing to fix.'],tipsLo:['Keep a moustache clear of the lip line.']},
 
- {id:'puffiness',name:'Puffiness signs',group:'Puffiness and skin',kind:'high',mid:0,sd:.62,w:1.2,unit:'index',dp:1,lines:[[136,365],[159,145],[386,374]],
-  hi:'Your face shows signs of puffiness: fuller lower face with less open eyes.',
-  tips:['Compare a scan from the morning with one from the evening. Fluid changes within a day, bone does not.','Go easier on salty food and alcohol in the evening and drink water normally.','Sleep enough, with your head slightly raised.','A cool compress for ten minutes brings eye puffiness down.','Treat allergies. They are a very common cause.','Swelling that is new, painful or does not go away needs a doctor.']},
- {id:'underEye',name:'Under-eye darkness',group:'Puffiness and skin',kind:'high',mid:-1,sd:6,w:.7,unit:'lightness gap',dp:1,lines:[],spots:[230,450],
-  hi:'The skin under your eyes is darker than your cheeks.',
-  tips:['Light from above deepens this. Face a window and scan again.','Regular sleep helps some people. For many it is inherited, and concealer one shade lighter is the quick answer.','Daily sunscreen stops it getting darker.']},
- {id:'redness',name:'Cheek redness',group:'Puffiness and skin',kind:'high',mid:3,sd:3.5,w:.5,unit:'redness gap',dp:1,lines:[],spots:[50,280],
-  hi:'Your cheeks are redder than your forehead.',
-  tips:['Use a gentle cleanser, a plain moisturiser and daily sunscreen. Skip harsh scrubs.','Heat, cold, exercise and make-up all cause it for a while.','If it stays or stings, ask a doctor about rosacea. It is treatable.']},
+ {id:'fullness',name:'Face fullness',group:'Puffiness, skin and care',max:90,spot:'face',cap:75,unit:'out of 100',dp:0,lines:[[58,288],[136,365]],
+  hi:'Your face looks fuller than most.',lo:'Your face is lean.',
+  tipsHi:['Some of it can be water. Less salt and alcohol and enough sleep show in the face within days.','A face gets leaner together with the rest of the body. Face exercises do not do it. Go slowly, and only if your weight is above the healthy range. A doctor can tell you.','Hair with some height and short sides slims the shape, and so does a beard that is shorter on the cheeks.','Keep the camera at eye level or a little higher, and step back.'],
+  tipsLo:['Nothing to change. If you have lost weight without wanting to, see a doctor.']},
+ {id:'puffiness',name:'Puffiness signs',group:'Puffiness, skin and care',max:25,est:90,spot:'face',cap:75,unit:'index',dp:1,lines:[[136,365],[159,145],[386,374]],
+  hi:'Your face shows signs of puffiness: a fuller lower face with less open eyes.',lo:'There are no signs of puffiness.',
+  tipsHi:['Compare a scan from the morning with one from the evening. Fluid changes within a day, bone does not.','Go easier on salty food and alcohol in the evening and drink water normally.','Sleep enough, with your head slightly raised.','A cool compress for ten minutes brings eye puffiness down.','Treat allergies. They are a very common cause.','Swelling that is new, painful or does not go away needs a doctor.'],tipsLo:['Nothing to change.']},
+ {id:'fresh',name:'Rested look',group:'Puffiness, skin and care',max:90,spot:'eyes',unit:'out of 100',dp:0,lines:[[159,145],[386,374]],
+  hi:'Your face looks awake and rested.',lo:'Your face looks tired in this photo.',
+  tipsHi:['Nothing to change.'],tipsLo:['Sleep does the most. Compare a photo after a few good nights.','Face a window. Light from above digs shadows under the eyes.','Cold water on the face or ten minutes outside helps before a photo.','Look into the lens with your chin slightly forward. Half-closed lids look tired.','If you are tired all the time although you sleep enough, ask a doctor.']},
+ {id:'underEye',name:'Under-eye darkness',group:'Puffiness, skin and care',max:22,spot:'eyes',cap:75,unit:'lightness gap',dp:1,lines:[],spots:[230,450],
+  hi:'The skin under your eyes is darker than your cheeks.',lo:'The skin under your eyes is as light as your cheeks.',
+  tipsHi:['Light from above deepens this. Face a window and scan again.','Regular sleep helps some people. For many it is inherited, and concealer one shade lighter is the quick answer.','Daily sunscreen stops it getting darker.'],tipsLo:['Nothing to change.']},
+ {id:'redness',name:'Cheek redness',group:'Puffiness, skin and care',max:22,spot:'nose',cap:75,unit:'redness gap',dp:1,lines:[],spots:[50,280],
+  hi:'Your cheeks are redder than your forehead.',lo:'Your cheeks are paler than your forehead.',
+  tipsHi:['Use a gentle cleanser, a plain moisturiser and daily sunscreen. Skip harsh scrubs.','Heat, cold, exercise and make-up all cause it for a while.','If it stays or stings, ask a doctor about rosacea. It is treatable.'],tipsLo:['Nothing to fix. Colour comes back with fresh air and movement.']},
+ {id:'care',name:'Grooming',group:'Puffiness, skin and care',max:90,spot:'face',unit:'out of 100',dp:0,lines:[],spots:[10,105,334,152],
+  hi:'Hair, brows, beard and skin look well cared for.',lo:'Hair, brows, beard or skin look less groomed than in most photos.',
+  tipsHi:['Nothing to change.'],tipsLo:['A fresh haircut makes the biggest difference. Ask for a shape that suits your face.','Tidy the brows. If you have a beard, give it a clean line on the cheeks and neck.','Cleanse, moisturise and use sunscreen every day.','Take the photo again in soft daylight. Messy light looks like messy skin.']},
 ];
-export const ZERO = Object.fromEntries(FEATURES.map(f => [f.id, f]));
-const Z = (m, id) => (m[id]-ZERO[id].mid)/ZERO[id].sd;
-export const puffiness = m => (Z(m,'lowerFace') + Z(m,'jaw')*.5 + Z(m,'faceRatio')*.5 - Z(m,'eyeOpen'))/3;
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-// skip: {id: reason}. damp: {id: factor} lowers the weight of less reliable measures.
-export function evaluate(m, skip = {}, damp = {}) {
-  const items = FEATURES.map(f => {
-    const v = m[f.id];
-    if (skip[f.id] || !Number.isFinite(v)) return { ...f, value: v, skipped: skip[f.id] || 'Could not be measured.' };
-    let z = (v-f.mid)/f.sd;
-    if (f.kind !== 'two') z = Math.max(0, z);
-    const a = Math.abs(z), s = 1 + 9*Math.exp(-(a**2)/(2*1.5**2));
-    const level = a < 1 ? 'typical' : a < 2 ? 'slight' : 'clear';
-    return { ...f, value: v, z, score: s, level, dir: z >= 0 ? 'hi' : 'lo',
-      text: z >= 0 ? f.hi : f.lo, tips: f.tips || (z >= 0 ? f.tipsHi : f.tipsLo), weight: f.w*(damp[f.id] ?? 1) };
-  });
-  const avg = L => L.reduce((s,i) => s+i.score*i.weight, 0)/L.reduce((s,i) => s+i.weight, 0);
-  const used = items.filter(i => !i.skipped);
-  const stretch = v => clamp(SPREAD.mid + (v-SPREAD.raw)*(v > SPREAD.raw ? SPREAD.up : SPREAD.down), 1, 10);
-  const groups = [...new Set(FEATURES.map(f => f.group))].map(g => {
-    const L = used.filter(i => i.group === g); return { name: g, score: L.length ? stretch(avg(L)) : null };
-  });
-  const raw = avg(used);
-  return { items, groups, raw, overall: Math.round(stretch(raw)*10)/10 };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), one = v => Math.round(v*10)/10;
+// Straight lines between the points of a table [[x, y], ...], flat beyond its ends.
+const along = (T, x) => { let i = 1; while (i < T.length-1 && x > T[i][0]) i++; const [a, b] = T[i-1], [c, d] = T[i]; return b + (d-b)*clamp((x-a)/(c-a), 0, 1); };
+const at = (X, Y, x) => along(X.map((v, i) => [v, Y[i]]), x);
+export const toScore = v => one(clamp(along(SCALE, v), 1, 10));
+// The whole face: half of it is what human raters would say, the other half how close it comes to faces that are a clear 10.
+// Age counts for nothing extra here, neither way. EVEN gives turned heads the same chance as faces from the front.
+const both = ([w, m], s) => w*(1-s) + m*s;
+export function whole(net) {
+  const a = clamp(net.age, WHOLE.young, 75)/50, g = net.gender/100, s = 1/(1+Math.exp(-(net.gender-50)/8)), t = net.angle || 0;
+  const sum = W => W[0] + W[1]*a + W[2]*a*a + W[3]*g + W[4]*g*a + W[5]*g*a*a;
+  const raters = (sum(WHOLE.mid) + Math.max(WHOLE.floor, sum(WHOLE.spread))*net.look - both(WHOLE.m, s))/both(WHOLE.u, s);
+  let v = .5*clamp(raters, -3.5, 3.5) + .5*clamp(both([net.likeW, net.likeM], s), -3.5, 4) + (1-s)*WHOLE.gw*clamp((net['well-groomed']-WHOLE.care[0])/WHOLE.care[1], -2.5, 2.5);
+  v = (v-both(WHOLE.norm[0], s))/both(WHOLE.norm[1], s);
+  return (along(EVEN.map(e => [e[0], e[1]]), t) + along(EVEN.map(e => [e[0], e[2]]), t)*v)*along(WHOLE.small, net.wide ?? 999);
 }
-// Averages of many features bunch together, so totals and group scores are spread out again.
-export const SPREAD = { raw: 8.95, mid: 6.5, up: 2.8, down: 1.6 };
+// How good a part looks compared with everyday people (0-100), as a number from 1 to 10 and as steps from the middle.
+const PART = [[0,1],[2,1.5],[10,2.3],[25,3.4],[50,5],[75,6.9],[90,8.3],[97,9.3],[100,10]], STEP = [-2.33,-1.64,-1.04,-.52,0,.52,1.04,1.64,2.33];
+// Women's and men's norms are mixed by what the network sees, so nobody has to choose.
+const share = net => clamp((net.gender-35)/30, 0, 1);
+
+// How one measurement compares with everyday people at the same head turn. z: steps away from usual, p: 0-100, how well raters like it.
+function place(id, v, g, yaw) {
+  const N = NORMS[id], x = N.log ? Math.log(v+.15) : v, o = { z: 0, p: 0, from: 0, to: 0, r: 0, b: 0 };
+  for (const [n, s] of [[N.w, 1-g], [N.m, g]]) {
+    if (!s) continue;
+    const mid = at(TURN, n.mid, yaw), sd = at(TURN, n.sd, yaw), z = clamp((x-mid)/sd, -4, 4);
+    o.z += s*z; o.p += s*at(n.q, QP, n.b[0]*z + n.b[1]*z*z); o.from += s*(mid-sd); o.to += s*(mid+sd); o.r += s*n.r; o.b += s*n.b[0];
+  }
+  if (N.log) { o.from = 0; o.to = Math.exp(o.to)-.15; }
+  return o;
+}
+// Fuller lower face with less open eyes. Needs the other measurements first.
+function puffiness(m, net, yaw = 0) {
+  const g = share(net), Z = id => place(id, m[id], g, yaw).z;
+  return (Z('lowerFace') + .5*Z('jaw') + .5*Z('faceRatio') + Z('fullness') - Z('eyeOpen'))/4;
+}
+
+// net: the network's outputs. m: measurements by feature id. skip: {id: reason}.
+export function evaluate(net, m, yaw = 0, skip = {}) {
+  const g = share(net), wide = net.wide ?? 999, clear = clamp((wide-60)/140, .1, 1); // small faces are too coarse to compare both halves
+  m = { ...m, fullness: net.weight, care: net['well-groomed'], fresh: 50+15*net.fresh }; if (Number.isFinite(m.jaw)) m.puffiness = puffiness(m, net, yaw);
+  const guess = { ...net, puffiness: puffiness({ ...net, fullness: net.weight }, net) };
+  const items = FEATURES.map(f => {
+    const est = !(Number.isFinite(m[f.id]) && yaw <= f.max), v = est ? guess[f.id] : m[f.id];
+    const why = skip[f.id] || (est && !(yaw <= (f.est ?? -1)) ? f.group === 'Symmetry' ? 'Comparing the two halves needs a photo from the front.' : 'It can\'t be seen well enough from this angle.' : '');
+    if (why) return { ...f, value: v, skipped: why };
+    const c = place(f.id, v, g, est ? 0 : yaw), off = NORMS[f.id].log, p = Math.min(c.p, f.cap ?? 100), side = off || c.z >= 0 ? 'hi' : 'lo', far = off ? c.z > 1 : Math.abs(c.z) > 1;
+    const level = p <= 7 && far ? 'clear' : p <= 18 && far ? 'slight' : p >= 85 && Math.abs(c.b) > .08 && !off ? 'good' : 'typical';
+    return { ...f, value: v, est, z: c.z, p, off, from: c.from, to: c.to, r: c.r, level, text: f[side], tips: f.tips || (side === 'hi' ? f.tipsHi : f.tipsLo), own: along(PART, p), good: at(QP, STEP, c.p), weight: c.r*(f.group === 'Symmetry' ? clear : 1) };
+  });
+  const used = items.filter(i => !i.skipped), avg = (L, k) => L.reduce((s, i) => s+i[k]*i.weight, 0)/L.reduce((s, i) => s+i.weight, 0);
+  // The rating: the whole face counts 70 to 80%, all single parts together 20 to 30%, a little less on small faces where parts are hard to measure.
+  const face = whole(net), k = used.length ? both(WHOLE.parts, g)*clamp((wide-40)/110, .3, 1) : 0, parts = used.length ? clamp((avg(used, 'good')-WHOLE.c0)/WHOLE.c1, -2.5, 2.5) : 0, overall = toScore((1-k)*face + k*parts);
+  // A part's own number starts from the total and moves with what was measured there, so parts and total fit together.
+  const mean = used.length ? avg(used, 'own') : 0; for (const i of used) i.score = one(clamp(overall + (i.own-mean), 1, 10));
+  const groups = [{ name: 'Whole face', score: toScore(face) }, ...[...new Set(FEATURES.map(f => f.group))].map(name => { const L = used.filter(i => i.group === name); return { name, score: L.length ? one(avg(L, 'score')) : null }; })];
+  return { items, groups, overall };
+}

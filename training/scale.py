@@ -1,0 +1,10 @@
+# scale.py: fits the 1-10 scale to what the small network says about everyday faces it has never seen (adults only). Writes data/scale.json
+import sys,os,json,numpy as np; S=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.dirname(__file__))
+PCT=[(.1,3),(1,3.8),(5,4.8),(10,5.3),(25,6),(50,6.8),(75,7.9),(88,9),(95,9.4),(98.5,9.8),(99.8,10)]
+def everyday():
+    L=[np.load(f'{S}/data/st_{n}.npz') for n in('ffhq_h','oi_ha','oi_hb') if os.path.exists(f'{S}/data/st_{n}.npz')]; P=np.concatenate([z['P'] for z in L]); t=np.concatenate([z['t'] for z in L]); T=np.concatenate([z['T'] for z in L]); A=np.concatenate([z['A'] for z in L]); C=np.concatenate([z['C'] for z in L]); g=lambda z:(z['C']<.3).sum(); w=np.concatenate([np.full(len(z['P']),1/g(z) if i==0 else 1/sum(g(q) for q in L[1:])) for i,z in enumerate(L)]); return P,t,T,A,C,w
+def wq(v,w,ps): o=np.argsort(v); c=np.cumsum(w[o]); c=(c-.5*w[o])/c[-1]; return np.interp(np.array(ps)/100,c,v[o])
+if __name__=='__main__':
+    P,t,T,A,C,w=everyday(); m=C<.3; K=int(os.environ.get('CHILDCOL','7')); c=1/(1+np.exp(-P[:,K])); print('child by the small network, share over .3 .5 .7 .85 .95: grown-ups (<.1)',' '.join('%.2f%%'%(100*(c[C<.1]>x).mean()) for x in(.3,.5,.7,.85,.95)),'| children (>.9)',' '.join('%.0f%%'%(100*(c[C>.9]>x).mean()) for x in(.3,.5,.7,.85,.95))); q=wq(P[m,0],w[m],[p for p,_ in PCT]); sc=[[round(float(a),3),s] for a,(_,s) in zip(q,PCT)]; json.dump(sc,open(S+'/data/scale.json','w')); print('faces',int(m.sum())); print('scale',sc); f=lambda z:np.interp(z,[a for a,_ in sc],[b for _,b in sc]); s=f(P[m,0]); tt=t[m]
+    for lo,hi in((0,12),(12,25),(25,40),(40,55),(55,91)): i=(tt>=lo)&(tt<hi); print(f'turn {lo}-{hi}: n {i.sum()} mean {s[i].mean():.2f}, share over 9: {100*(s[i]>=9).mean():.0f}%')
+    g=P[m,2]; a=A[m]; print('women %.2f men %.2f'%(s[g>=50].mean(),s[g<50].mean()),'if gender counts up to women;','by age',' '.join('%d-%d %.2f'%(x,y,s[(a>=x)&(a<y)].mean()) for x,y in((18,30),(30,45),(45,60),(60,90))))

@@ -1,60 +1,68 @@
 import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.js';
+import { loadNets, findFaces, cut, frame, angle, upright, rate } from './vision.js';
 import { pose, align, measure } from './engine.js';
 import { skin } from './skin.js';
-import { evaluate, puffiness, FEATURES } from './score.js';
+import { evaluate } from './score.js';
 import { moving, tween, countUp, scramble, burst, drawFace, rebuild, scanShow, setBusy } from './fx.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const nap = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let tracker, stream, shown, last, run = 0;
 
-// ---------- tracker ----------
+// ---------- loading ----------
 const say = (t, bad) => { $('status').textContent = t; $('status').classList.toggle('bad', !!bad); };
 const ready = () => { const on = tracker && $('agree').checked; $('cam').disabled = $('pick').disabled = !on; };
 $('agree').addEventListener('change', ready);
 (async () => {
   try {
-    const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = [0, 0];
+    const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};
     // Real byte counts. Hosts compress files, so Content-Length can't be trusted; TOTAL is the unpacked size.
-    const TOTAL = 9574032 + 3758596;
-    const fetchBytes = async (url, n) => {
-      const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
+    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15205472;
+    const fetchBytes = async url => {
+      got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
-      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[n] += value.length; $('load').value = Math.min(100, (got[0]+got[1])/TOTAL*100); }
-      return new Blob(parts, { type: n ? 'application/octet-stream' : 'application/wasm' });
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[url] += value.length; $('load').value = Math.min(100, Object.values(got).reduce((a, b) => a+b)/TOTAL*100); }
+      return new Blob(parts, { type: 'application/wasm' });
     };
-    const get = (url, n) => fetchBytes(url, n).catch(() => { got[n] = 0; return new Promise(r => setTimeout(r, 800)).then(() => fetchBytes(url, n)); });
-    const [wasm, model] = await Promise.all([get(files.wasmBinaryPath, 0), get('./vendor/face_landmarker.task', 1)]);
+    const get = url => fetchBytes(url).catch(() => nap(800).then(() => fetchBytes(url)));
+    const bytes = url => get(url).then(b => b.arrayBuffer());
+    const [wasm, model, ort, find, rater] = await Promise.all([get(files.wasmBinaryPath), bytes('./vendor/face_landmarker.task'), bytes('./vendor/ort/ort-wasm-simd-threaded.wasm'), bytes('./vendor/yunet.onnx'), bytes('./vendor/rater.onnx')]);
+    say('Starting'); await nap(30);
     const wasmUrl = URL.createObjectURL(wasm); files.wasmBinaryPath = wasmUrl;
+    await loadNets({ wasm: ort, find, rate: rater });
     tracker = await FaceLandmarker.createFromOptions(files, {
-      baseOptions: { modelAssetBuffer: new Uint8Array(await model.arrayBuffer()), delegate: 'CPU' },
-      runningMode: 'IMAGE', numFaces: 2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+      baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1,
+      minFaceDetectionConfidence: .2, minFacePresenceConfidence: .2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
     URL.revokeObjectURL(wasmUrl); $('load').hidden = true; say(''); ready();
   } catch (e) { console.error(e); say('The face tracker did not load. Check your connection and reload the page.', true); $('load').hidden = true; }
 })();
 
-// One look at one image. Returns a problem in plain words, or everything measured.
-function look(canvas) {
-  const w = canvas.width, h = canvas.height, r = tracker.detect(canvas);
-  if (!r.faceLandmarks.length) return { problem: 'No face found', fatal: true };
-  if (r.faceLandmarks.length > 1) return { problem: 'More than one face. Only one at a time', fatal: true };
-  const lm = r.faceLandmarks[0], mat = r.facialTransformationMatrixes[0].data, q = pose(mat);
-  const bs = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
-  const size = Math.hypot((lm[234].x-lm[454].x)*w, (lm[234].y-lm[454].y)*h);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const m = { ...measure(align(lm, w, h, mat)), ...skin(ctx, lm, w, h) };
-  const out = { lm, m, yaw: Math.abs(q.yaw), pitch: Math.abs(q.pitch-4), size, share: size/w,
-    smile: (bs.mouthSmileLeft+bs.mouthSmileRight)/2, jaw: bs.jawOpen, blink: (bs.eyeBlinkLeft+bs.eyeBlinkRight)/2 };
-  const xs = lm.map(p => p.x), ys = lm.map(p => p.y);
-  if (Math.min(...xs) < 0 || Math.max(...xs) > 1 || Math.min(...ys) < 0 || Math.max(...ys) > 1) return { ...out, problem: 'Your whole face needs to be in the picture', fatal: true };
-  if (size < 90) return { ...out, problem: 'Your face is too small in the picture. Come closer', fatal: true };
-  if (out.yaw > 15) return { ...out, problem: 'Turn your face straight to the camera', fatal: true };
-  if (out.pitch > 16) return { ...out, problem: 'Hold the camera level with your eyes', fatal: true };
-  return out;
+// ---------- one face ----------
+const CHILD = 1; // from training/scale.py: stops nearly all children and hardly any grown-up
+const between = (L, a, b) => ({ x: (L[a].x+L[b].x)/2, y: (L[a].y+L[b].y)/2 });
+// Tracks 478 points on one face, turned upright and enlarged first, so tilt and size don't matter. From the far side of a
+// full side view there is nothing to track; then lm stays null and only the whole-face rating is used.
+function study(canvas, f) {
+  const up = upright(canvas, f), W = up.canvas.width, r = tracker.detect(up.canvas), s = { f, m: {}, lm: null, yaw: angle(f), pitch: 0, smile: 0, jaw: 0, blink: 0, light: 60, lightGap: 0 };
+  if (!r.faceLandmarks.length) return s;
+  const L = r.faceLandmarks[0], q = pose(r.facialTransformationMatrixes[0].data), at = p => up.at(p.x, p.y);
+  const [ax, ay] = at(between(L, 33, 133)), [bx, by] = at(between(L, 362, 263)), miss = Math.max(Math.hypot(ax-f.p[0][0], ay-f.p[0][1]), Math.hypot(bx-f.p[1][0], by-f.p[1][1]));
+  if (miss > frame(f).half*.45) return s; // that was some other face
+  const bs = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), { light, lightGap, ...sk } = skin(up.canvas.getContext('2d', { willReadFrequently: true }), L, W, W);
+  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y }; }), yaw: Math.abs(q.yaw), pitch: Math.abs(q.pitch-4), light, lightGap,
+    m: { ...measure(align(L, W, W, r.facialTransformationMatrixes[0].data)), ...sk },
+    smile: (bs.mouthSmileLeft+bs.mouthSmileRight)/2, jaw: bs.jawOpen, blink: (bs.eyeBlinkLeft+bs.eyeBlinkRight)/2 });
+}
+// If the face finder sees nothing, the point tracker gets a try on the whole picture.
+function lastTry(canvas) {
+  const L = tracker.detect(canvas).faceLandmarks[0]; if (!L) return [];
+  const P = p => [p.x*canvas.width, p.y*canvas.height], xs = L.map(p => p.x*canvas.width), ys = L.map(p => p.y*canvas.height), x = Math.min(...xs), y = Math.min(...ys);
+  return [{ score: .5, box: [x, y, Math.max(...xs)-x, Math.max(...ys)-y], p: [between(L, 33, 133), between(L, 362, 263), L[1], L[61], L[291]].map(P) }];
 }
 
 // ---------- camera ----------
-const NEED = 24, median = a => a.slice().sort((x, y) => x-y)[a.length >> 1];
+const NEED = 24, KEEP = 4, median = a => a.slice().sort((x, y) => x-y)[a.length >> 1];
 function stopCam() {
   run++; stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null;
   for (const i of ['video', 'live', 'coach', 'stop']) $(i).hidden = true;
@@ -76,159 +84,208 @@ $('cam').addEventListener('click', async () => {
   const v = $('video'), live = $('live'); v.srcObject = s; await v.play();
   for (const i of ['video', 'live', 'coach', 'stop']) $(i).hidden = false;
   for (const i of ['mesh', 'cam', 'pick']) $(i).hidden = true;
-  const cv = document.createElement('canvas'), good = []; let best = null;
-  const step = () => {
+  $('prog').style.width = 0;
+  // Every look at your face counts, from any angle. Good ones count more, so the hints speed it up but never block it.
+  const cv = document.createElement('canvas'), good = []; let done = 0, best = [];
+  const step = async () => {
     if (me !== run) return;
     if (v.videoWidth) {
       cv.width = v.videoWidth; cv.height = v.videoHeight; cv.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0);
-      const r = look(cv);
-      const hint = r.problem || (r.yaw > 5 ? 'Turn your face straight to the camera' : r.pitch > 10 ? 'Hold the camera level with your eyes'
-        : r.share > .5 ? 'Move back a little' : r.smile > .35 || r.jaw > .12 ? 'Relax your face and close your mouth'
-        : r.m.light < 28 ? 'Too dark. Find more light' : r.m.lightGap > 25 ? 'Light is coming from one side. Face it' : '');
-      $('hint').textContent = hint || 'Hold still';
-      live.width = cv.width; live.height = cv.height;
-      if (r.lm) { const g = live.getContext('2d'); g.fillStyle = hint ? '#fff' : '#1f6bff'; for (const p of r.lm) g.fillRect(p.x*cv.width-1.5, p.y*cv.height-1.5, 3, 3); }
-      if (!hint && r.blink < .45) {
-        good.push(r);
-        if (!best || r.yaw < best.r.yaw) { const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); best = { r, c }; }
+      const f = (await findFaces(cv, true)).faces[0]; if (me !== run) return;
+      let hint = 'Show your face to the camera', r = null;
+      if (f) {
+        r = study(cv, f); const share = f.box[2]/cv.width;
+        hint = share < .12 ? 'Come a little closer' : share > .6 ? 'Move back a little' : r.lm && r.light < 28 ? 'More light would help'
+          : r.yaw > 10 ? 'Any angle works. Face the camera to measure everything' : r.blink > .5 ? 'Open your eyes' : r.lightGap > 25 ? 'Light comes from one side. Face it' : '';
+        done += hint ? .4 : 1; if (!hint) good.push(r);
+        // Keep the clearest pictures for the rating.
+        const value = (hint ? 0 : 1) + (r.lm ? .5 : 0) - r.yaw/90 - r.blink*.3 + Math.min(.3, share)*Math.random()*.2;
+        if (best.length < KEEP || value > best.at(-1).value) {
+          const c = best.length < KEEP ? document.createElement('canvas') : best.pop().c; c.width = cv.width; c.height = cv.height; c.getContext('2d', { willReadFrequently: true }).drawImage(cv, 0, 0);
+          best.push({ value, r, c }); best.sort((a, b) => b.value-a.value);
+        }
       }
-      $('prog').style.width = good.length/NEED*100 + '%';
-      if (good.length >= NEED) {
-        const m = Object.fromEntries(Object.keys(good[0].m).map(k => [k, median(good.map(x => x.m[k]))]));
-        stopCam(); return finish({ ...best.r, m }, best.c);
+      if ($('hint').textContent !== (hint || 'Hold still')) $('hint').textContent = hint || 'Hold still';
+      live.width = cv.width; live.height = cv.height;
+      if (f) { const g = live.getContext('2d'), pts = r.lm ? r.lm : f.p.map(([x, y]) => ({ x, y })), d = r.lm ? 3 : 9; g.fillStyle = hint ? '#fff' : '#1f6bff'; for (const p of pts) g.fillRect(p.x-d/2, p.y-d/2, d, d); }
+      $('prog').style.width = Math.min(100, done/NEED*100) + '%';
+      if (done >= NEED) {
+        const nets = []; $('hint').textContent = 'Rating'; await nap(30);
+        for (const b of best) { nets.push(await rate(b.c, b.r.f, 2)); await nap(0); if (me !== run) return; }
+        const net = Object.fromEntries(Object.keys(nets[0]).filter(k => k !== 'turn').map(k => [k, nets.reduce((t, n) => t+n[k], 0)/nets.length])), b = best[0].r;
+        const m = good.length < 5 ? b.m : Object.fromEntries(Object.keys(good[0].m).map(k => [k, median(good.map(x => x.m[k]))]));
+        stopCam(); return finish({ ...b, m, net, live: true }, best[0].c, [b.f]);
       }
     }
-    setTimeout(step, 60);
+    setTimeout(step, 50);
   };
   step();
 });
 
 // ---------- photo ----------
+const BIG = 2400; // longest side worked with. Phones can't hold a full 48 megapixel picture in a canvas.
 async function photo(file) {
   if (!file) return;
   run++; if (stream) stopCam();
-  say('Measuring');
+  const me = run; say('Looking for a face'); $('cam').disabled = $('pick').disabled = true;
   try {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1400/Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width*k); c.height = Math.round(bmp.height*k);
-    c.getContext('2d', { willReadFrequently: true }).drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
-    const r = look(c);
-    if (r.problem) return say(r.problem + '. Try another photo.', true);
-    say(''); await finish(r, c);
-  } catch (e) { console.error(e); say('That file could not be opened as a picture. Try a JPG or PNG.', true); }
-  finally { $('file').value = ''; }
+    let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await viaTag(file); }
+    const k = Math.min(1, BIG/Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width*k)); c.height = Math.max(1, Math.round(bmp.height*k));
+    const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    await nap(30); const found = await findFaces(c); if (me !== run) return;
+    if (!found.faces.length) found.faces = lastTry(found.canvas);
+    if (!found.faces.length) return say('No face found in this picture. Try one where the face is bigger or brighter.', true);
+    await open(found.canvas, found.faces, 0, true);
+  } catch (e) { console.error(e); if (me === run) say('That file could not be opened as a picture. Try a JPG or PNG.', true); }
+  finally { $('file').value = ''; ready(); }
+}
+// Some browsers can't decode every format directly; an ordinary image tag knows more of them.
+function viaTag(file) {
+  const u = URL.createObjectURL(file), i = new Image(); i.src = u;
+  return i.decode().then(() => { const c = document.createElement('canvas'), w = i.naturalWidth, h = i.naturalHeight, k = Math.min(1, BIG/Math.max(w, h)); if (!w) throw Error('empty picture'); c.width = Math.max(1, Math.round(w*k)); c.height = Math.max(1, Math.round(h*k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); return c; }).finally(() => URL.revokeObjectURL(u));
+}
+// Rates face number n of a picture. auto: nobody picked it, so if it is a child, the next face gets its turn.
+async function open(canvas, faces, n, auto) {
+  const me = run; say('Rating'); await nap(30);
+  let c = canvas, f = faces[n], net = await rate(c, f);
+  if (net.turn[0] < .5) { const z = await findFaces(cut(c, f)); if (z.faces.length) { c = z.canvas; f = z.faces[0]; net = await rate(c, f); } } // only this person lies on the side
+  if (me !== run) return;
+  if (net.child > CHILD && faces.length > 1) { if (!auto) { say(''); return 'child'; } if (n+1 < faces.length) return open(canvas, faces, n+1, true); }
+  await finish({ ...study(c, f), net }, c, faces, n, canvas);
 }
 $('pick').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', e => photo(e.target.files[0]));
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); if ($('result').hidden && !$('cam').disabled) photo(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = [...e.clipboardData?.files || []].find(f => f.type.startsWith('image/')); if (f && $('result').hidden && !$('cam').disabled) photo(f); });
 
 // ---------- result ----------
-async function finish(r, canvas) {
-  const me = run; $('cam').disabled = $('pick').disabled = true; say(moving() ? 'Measuring 478 points' : '');
-  try { await scanShow(canvas, r.lm); } finally { say(''); ready(); }
+// The part of the picture around the face, enlarged to draw on. pts: the tracked points in it. five: eyes, nose and mouth corners.
+function closeUp(canvas, r) {
+  const { c: [cx, cy], half } = frame(r.f), R = half*1.55, L = clamp(cx-R, 0, canvas.width), T = clamp(cy-R, 0, canvas.height), w = clamp(cx+R, 0, canvas.width)-L, h = clamp(cy+R*1.05, 0, canvas.height)-T, k = 900/w;
+  const c = document.createElement('canvas'); c.width = 900; c.height = Math.round(h*k); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, L, T, w, h, 0, 0, c.width, c.height);
+  return { c, pts: r.lm && r.lm.map(p => [(p.x-L)*k, (p.y-T)*k]), five: r.f.p.map(([x, y]) => [(x-L)*k, (y-T)*k]), mid: [(r.f.box[0]+r.f.box[2]/2-L)*k, (r.f.box[1]+r.f.box[3]/2-T)*k], wide: Math.max(r.f.box[2], r.f.box[3]*.8)*k };
+}
+async function finish(r, canvas, faces, n = 0, group = canvas) {
+  const me = run, { m, net } = r, pic = closeUp(canvas, r); $('cam').disabled = $('pick').disabled = true;
+  if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return say('This looks like a young child. Face Check does not rate children.', true); }
+  say(moving() ? (r.lm ? 'Measuring 478 points' : 'Measuring') : '');
+  try { await scanShow(pic); } finally { say(''); ready(); }
   if (me !== run) return;
-  const skip = {}, damp = {}, notes = [], m = r.m;
-  const drop = (ids, why) => ids.forEach(i => skip[i] = why);
-  m.puffiness = puffiness(m);
-  if (r.smile > .35) { notes.push('You were smiling, so the mouth, nose width and eye openness were left out. A relaxed face gives a fuller result.'); drop(['mouthWidth', 'mouthLevel', 'lipFull', 'lipRatio', 'noseWidth'], 'You were smiling, which stretches it.'); drop(['puffiness', 'eyeOpen'], 'Smiling lifts the cheeks and narrows the eyes.'); }
+  const skip = {}, notes = [], drop = (ids, why) => ids.forEach(i => skip[i] = why);
+  const smiling = r.lm ? r.smile > .35 : net.happy > 62;
+  if (faces.length > 1) notes.push(`There are ${faces.length} faces in this picture. Pick another one under the photo.`);
+  if (smiling) { notes.push('You were smiling. The mouth is only measured on a relaxed face.'); drop(['mouthWidth', 'mouthLevel', 'lipFull', 'lipRatio', 'noseWidth'], 'You were smiling, which stretches it.'); drop(['puffiness', 'eyeOpen'], 'Smiling lifts the cheeks and narrows the eyes.'); }
   if (r.jaw > .12) drop(['lowerThird', 'chin', 'faceRatio', 'lipFull', 'lipRatio', 'puffiness'], 'Your mouth was open.');
   if (r.blink > .5) drop(['eyeOpen', 'puffiness'], 'Your eyes were partly closed.');
-  if (m.lightGap > 25 || m.light < 28) drop(['underEye', 'redness'], 'The light was too dark or came from one side.');
-  if (r.yaw > 5) { for (const f of FEATURES) if (f.group === 'Symmetry') damp[f.id] = .4; notes.push('Your head was turned a little, which looks like asymmetry. Symmetry counts for less here.'); }
-  if (r.share > .5) notes.push('The camera was close. That makes the nose look wider and the face narrower.');
-  if (r.size < 180) notes.push('Your face is small in this picture, so fine details are rough.');
-  const e = evaluate(m, skip, damp);
-  if (last && Number.isFinite(last.puffiness) && !skip.puffiness) {
-    const d = m.puffiness - last.puffiness;
-    notes.push(Math.abs(d) < .4 ? 'Puffiness signs are about the same as in your last scan.' : `Puffiness signs are ${d > 0 ? 'higher' : 'lower'} than in your last scan.`);
+  if (r.lightGap > 25 || r.light < 28) drop(['underEye', 'redness'], 'The light was too dark or came from one side.');
+  if (r.pitch > 22) drop(['midface', 'lowerThird', 'chin', 'browHeight', 'faceRatio', 'lowerFace', 'puffiness'], 'The camera was too far above or below your face.');
+  const e = evaluate(net, m, r.yaw, skip), missing = e.items.filter(i => i.skipped).length, guessed = e.items.filter(i => i.est && !i.skipped).length, puff = e.items.find(i => i.id === 'puffiness');
+  if (r.yaw > 12) notes.push(`Your face was turned away. The total works from any angle.${guessed ? ` ${guessed} parts are estimates.` : ''} ${missing} of the ${e.items.length} parts need a photo from the front.`);
+  const { c: [fx, fy], half } = frame(r.f), cut = Math.max(half-fx, fx+half-canvas.width, half-fy, fy+half-canvas.height)/half/2; // how much of the square around the face lies outside the photo
+  if (cut > .1) notes.push('Your head is cut off at the edge of the photo. The number is more reliable when all of it is visible.');
+  if (r.f.box[2] < 70) notes.push('The face is small in this picture, so take the number as a rough guess.');
+  if (r.live && r.f.box[2]/canvas.width > .5) notes.push('The camera was close. That makes the nose look wider and the face narrower.');
+  if (r.live && !puff.skipped && !puff.est) { // compare with the last camera scan of this visit
+    if (last != null) notes.push(Math.abs(puff.value-last) < .4 ? 'Puffiness signs are about the same as in your last scan.' : `Puffiness signs are ${puff.value > last ? 'higher' : 'lower'} than in your last scan.`);
+    last = puff.value;
   }
-  last = skip.puffiness ? last : { puffiness: m.puffiness };
-  const off = e.items.filter(i => i.level && i.level !== 'typical').sort((a, b) => Math.abs(b.z)-Math.abs(a.z));
-  shown = { e, r, canvas, off, sel: null, filter: 'all', map: false, fresh: true };
+  const off = e.items.filter(i => i.level === 'clear' || i.level === 'slight').sort((a, b) => a.p-b.p), good = e.items.filter(i => i.level === 'good').sort((a, b) => b.p-a.p);
+  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true };
   $('num').textContent = e.overall.toFixed(1);
-  $('groups').replaceChildren(...e.groups.map((g, n) => {
+  $('groups').replaceChildren(...e.groups.filter(g => g.score != null).map((g, n) => {
     const row = el('div', null, 'g'), t = el('span', null, 't'), i = el('i');
-    i.style.width = (g.score == null ? 0 : g.score*10) + '%'; i.style.setProperty('--i', n); t.append(i);
-    row.append(el('span', g.name), t, el('b', g.score == null ? 'n/a' : g.score.toFixed(1))); return row;
+    i.style.width = g.score*10 + '%'; i.style.setProperty('--i', n); t.append(i);
+    row.append(el('span', g.name), t, el('b', g.score.toFixed(1))); return row;
   }));
   $('notes').replaceChildren(...notes.map(n => el('li', n)));
-  $('standLead').textContent = 'Select any feature to see it on your photo, with its details. ' + (off.length
-    ? 'The ones with a bright edge are furthest from average. Most faces have three to six. Different is not wrong.'
-    : 'Nothing is far from average in this scan.');
+  $('faces').hidden = faces.length < 2;
+  $('faces').replaceChildren(...(faces.length < 2 ? [] : faces.slice(0, 12).map((f, j) => {
+    const b = el('button'), c = upright(group, f, 96, 1.15).canvas; b.type = 'button'; b.setAttribute('aria-label', `Rate face ${j+1} of ${faces.length}`); b.setAttribute('aria-pressed', String(j === n)); b.append(c);
+    b.addEventListener('click', async () => { if (j === n || $('faces').dataset.busy) return; $('faces').dataset.busy = 1; try { if (await open(group, faces, j) === 'child') { b.disabled = true; b.setAttribute('aria-label', 'A child, not rated'); $('faces').querySelector('p').textContent = 'That looks like a child. Face Check does not rate children.'; } } finally { delete $('faces').dataset.busy; } }); return b;
+  })));
+  if (faces.length > 1) { const p = el('p', '', 'small'); p.setAttribute('role', 'status'); $('faces').append(p); }
+  $('standLead').textContent = 'Select any part to see it on your photo, with its details. ' + (off.length
+    ? 'The ones with a bright edge are the least typical. Most faces have a few. Different is not wrong.'
+    : 'Nothing stands out in this scan.');
   $('start').hidden = true; $('result').hidden = false;
-  select(off[0] || e.items[0]); scrollTo(0, 0); $('rh').focus({ preventScroll: true });
+  select(off[0] || good[0] || e.items.find(i => !i.skipped) || e.items[0]); scrollTo(0, 0); $('rh').focus({ preventScroll: true });
   countUp($('num'), e.overall);
   tween(1600, t => $('arc').setAttribute('stroke-dasharray', `${e.overall*10*(1-(1-t)**3)} 100`)).then(() => { const b = document.querySelector('.ring').getBoundingClientRect(); burst(b.left+b.width/2, b.top+b.height/2, 130); });
 }
-const LABEL = { typical: 'Typical', slight: 'Slightly off average', clear: 'Stands out' };
-const list = () => shown.filter === 'off' ? shown.off : shown.e.items;
+const LABEL = { good: 'Strong point', typical: 'Typical', slight: 'A bit unusual', clear: 'Stands out' }, label = i => LABEL[i.level] + (i.est ? ', estimated' : '');
+const pool = { all: () => [...shown.e.items.filter(i => !i.skipped), ...shown.e.items.filter(i => i.skipped)], off: () => shown.off, good: () => shown.good }, NONE = { off: 'Nothing stands out in this scan.', good: 'No single part is far above the rest in this scan.' };
+const list = () => pool[shown.filter]();
 function tiles() {
   const tile = i => {
-    const b = el('button', null, 'tile' + (i.level && i.level !== 'typical' ? ' off' : '')); b.style.setProperty('--i', n++); b.type = 'button'; b.dataset.id = i.id;
+    const b = el('button', null, 'tile' + (i.level === 'clear' || i.level === 'slight' ? ' off' : i.level === 'good' ? ' good' : i.skipped ? ' na' : '')); b.style.setProperty('--i', n++); b.type = 'button'; b.dataset.id = i.id;
     b.setAttribute('aria-pressed', String(!shown.map && shown.sel === i));
-    b.append(el('span', i.name), el('b', i.skipped ? 'n/a' : i.score.toFixed(1)), el('small', i.skipped ? 'Not scored this time' : LABEL[i.level]));
+    b.append(el('span', i.name)); if (!i.skipped) b.append(el('b', i.score.toFixed(1)), el('small', label(i)));
     b.addEventListener('click', () => { select(i); toPhoto(); }); return b;
   };
   let n = 0; const fresh = shown.fresh; shown.fresh = false;
-  const block = (name, L) => { const d = el('div', null, 'tiles' + (fresh ? ' in' : '')); d.append(...L.map(tile)); return name ? [el('h3', name), d] : [d]; };
-  const kids = shown.filter === 'off' ? (shown.off.length ? block('', shown.off) : [el('p', 'Nothing is far from average in this scan.')])
-    : shown.e.groups.flatMap(g => block(g.name, shown.e.items.filter(i => i.group === g.name)));
+  const block = (name, L) => { const d = el('div', null, 'tiles' + (fresh ? ' in' : '') + (L[0].skipped ? ' few' : '')); d.append(...L.map(tile)); return name ? [el('h3', name), d] : [d]; };
+  const kids = shown.filter !== 'all' ? (list().length ? block('', list()) : [el('p', NONE[shown.filter])])
+    : [...shown.e.groups.map(g => [g.name, shown.e.items.filter(i => i.group === g.name && !i.skipped)]), ['Not visible in this photo', shown.e.items.filter(i => i.skipped)]].filter(([, L]) => L.length).flatMap(([name, L]) => block(name, L));
   const had = document.activeElement?.dataset?.id;
   $('tiles').replaceChildren(...kids);
   if (had) $('tiles').querySelector(`[data-id="${had}"]`)?.focus({ preventScroll: true });
-  $('fAll').setAttribute('aria-pressed', String(shown.filter === 'all')); $('fOff').setAttribute('aria-pressed', String(shown.filter === 'off')); $('fMap').setAttribute('aria-pressed', String(shown.map));
+  for (const [b, k] of [['fAll', 'all'], ['fOff', 'off'], ['fGood', 'good']]) $(b).setAttribute('aria-pressed', String(shown.filter === k));
+  $('fMap').setAttribute('aria-pressed', String(shown.map));
 }
 // On narrow screens the photo sits above the list, so bring it back into view.
 function toPhoto() { if (innerWidth <= 900) $('explore').scrollIntoView({ behavior: moving() ? 'smooth' : 'auto' }); }
-$('fAll').addEventListener('click', () => { shown.filter = 'all'; shown.fresh = true; tiles(); });
-$('fOff').addEventListener('click', () => { shown.filter = 'off'; shown.fresh = true; if (shown.off.length && !shown.off.includes(shown.sel)) select(shown.off[0]); else tiles(); });
+for (const [b, k] of [['fAll', 'all'], ['fOff', 'off'], ['fGood', 'good']]) $(b).addEventListener('click', () => { shown.filter = k; shown.fresh = true; const L = list(); if (L.length && !L.includes(shown.sel)) select(L[0]); else tiles(); });
 $('fMap').addEventListener('click', () => { shown.map = !shown.map; animate(); tiles(); if (shown.map) toPhoto(); });
 
+// How much a part changes the overall impression, from real ratings.
+const care = r => r >= 2 ? 'People notice this one clearly.' : r >= .8 ? 'People notice this one a little.' : 'People hardly notice this one.';
 function select(i) {
   shown.sel = i; shown.map = false;
-  const head = el('div', null, 'dh'), left = el('div'), kids = [head], pc = i.unit.startsWith('of face'), f = v => pc ? (v*100).toFixed(1) : v.toFixed(i.dp), lo = i.mid-i.sd, hi = i.mid+i.sd;
-  left.append(el('h3', i.name), el('p', i.skipped ? 'Not scored this time' : LABEL[i.level], 'small')); head.append(left, el('b', i.skipped ? 'n/a' : i.score.toFixed(1)));
+  const head = el('div', null, 'dh'), left = el('div'), kids = [head], pc = i.unit.startsWith('of face'), f = v => (pc ? (v*100).toFixed(1) : v.toFixed(i.dp)) + (pc ? '%' : '');
+  left.append(el('h3', i.name), el('p', i.skipped ? 'Not visible in this photo' : label(i), 'small')); head.append(left, el('b', i.skipped ? 'n/a' : i.score.toFixed(1)));
   const nav = el('div', null, 'nav');
   for (const [t, d] of [['Previous', -1], ['Next', 1]]) { const b = el('button', t); b.type = 'button'; b.id = 'nav' + t;
-    b.addEventListener('click', () => { const L = list(), n = L.length; select(L[(L.indexOf(shown.sel)+d+n)%n]); $('nav' + t).focus({ preventScroll: true }); }); nav.append(b); }
-  if (i.skipped) kids.push(el('p', `${i.skipped} The photo shows where it is measured. Scan again to get a score.`));
+    b.addEventListener('click', () => { const L = list().includes(shown.sel) ? list() : pool.all(), n = L.length; select(L[(L.indexOf(shown.sel)+d+n)%n]); $('nav' + t).focus({ preventScroll: true }); }); nav.append(b); }
+  if (i.skipped) kids.push(el('p', `${i.skipped} The total does not need it. A photo from the front with a relaxed face measures everything.`), nav);
   else {
-    const typical = i.level === 'typical', sc = el('div', null, 'scale'), mark = el('u'), band = el('i');
-    if (i.kind !== 'two') { band.style.left = 0; band.style.width = '33.33%'; }
-    mark.style.left = Math.max(1, Math.min(99, i.kind === 'two' ? 50 + i.z*16.67 : i.z*33.33)) + '%'; sc.append(band, mark);
-    kids.push(el('p', typical ? 'This is within the typical range. There is nothing to change here.' : i.text), sc,
-      el('p', `You: ${f(i.value)}${pc ? '%' : ''} ${i.unit}. Typical: ${i.kind === 'two' ? `${f(lo)} to ${f(hi)}` : `up to ${f(hi)}`}${pc ? '%' : ''}.`, 'small'));
-    kids.push(nav);
-    if (!typical) { const ul = el('ul'); ul.append(...i.tips.map(t => el('li', t))); kids.push(el('h4', 'What you can do, if you want to'), ul); }
+    const change = i.level === 'clear' || i.level === 'slight', sc = el('div', null, 'scale'), mark = el('u'), band = el('i');
+    if (i.off) { band.style.left = 0; band.style.width = '33.33%'; }
+    mark.style.left = clamp(i.off ? 16.67 + i.z*16.67 : 50 + i.z*16.67, 1, 99) + '%'; sc.append(band, mark);
+    kids.push(el('p', change ? i.text : i.level === 'good' ? `${i.text} People tend to like that.` : 'This is within the typical range. There is nothing to change here.'), sc,
+      el('p', `You: ${i.est ? 'about ' : ''}${f(i.value)} ${i.unit}. Typical: ${i.off ? `up to ${f(i.to)}` : `${f(i.from)} to ${f(i.to)}`}. ${care(i.r)}${i.est ? ' Your head was turned, so this is an estimate.' : ''}`, 'small'), nav);
+    if (change) { const ul = el('ul'); ul.append(...i.tips.map(t => el('li', t))); kids.push(el('h4', 'What you can do, if you want to'), ul); }
   }
-  if (i.skipped) kids.push(nav);
   $('detail').replaceChildren(...kids); $('detail').classList.add('pop'); scramble(left.firstChild, i.name); if (!i.skipped) countUp(head.lastChild, i.score, 600); animate(); tiles();
+}
+// Where a part sits when only eyes, nose and mouth corners are known: [x, y, radius]. The numbers run from the eyes (0) to the mouth (1).
+const SPOT = { brow: [-.35, .3], eyes: [0, .3], mouth: [1, .34], chin: [1.6, .38] };
+function place({ five: p, mid, wide }, k) {
+  const e = [(p[0][0]+p[1][0])/2, (p[0][1]+p[1][1])/2], d = [(p[3][0]+p[4][0])/2-e[0], (p[3][1]+p[4][1])/2-e[1]], l = Math.hypot(...d);
+  if (k === 'nose') return [...p[2], l*.34]; if (k === 'face') return [...mid, wide*.62];
+  const [t, r] = SPOT[k]; return [e[0]+d[0]*t, e[1]+d[1]*t, l*r];
 }
 let paintRun = 0; // a newer selection cancels the drawing of the older one
 function animate() { const me = ++paintRun; tween(shown.map ? 1500 : 650, t => { if (me === paintRun && shown) paint(1-(1-t)**3); }); }
 function paint(grow = 1) {
-  const { canvas, r, sel, map, e } = shown, c = $('photo'), xs = r.lm.map(p => p.x*canvas.width), ys = r.lm.map(p => p.y*canvas.height);
-  // Crop around the face so the overlay is easy to see.
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = (y1-y0)*.35;
-  const L = Math.max(0, x0-pad), T = Math.max(0, y0-pad), w = Math.min(canvas.width, x1+pad)-L, h = Math.min(canvas.height, y1+pad*.7)-T;
-  const k = 900/w; c.width = 900; c.height = Math.round(h*k);
-  const g = c.getContext('2d'), P = n => [(xs[n]-L)*k, (ys[n]-T)*k];
-  g.drawImage(canvas, L, T, w, h, 0, 0, c.width, c.height);
-  const N = map ? e.items.length : 1; let idx = 0;
-  g.fillStyle = 'rgba(255,255,255,.7)'; for (let n = 0; n < 468; n++) { const [x, y] = P(n); g.fillRect(x-1, y-1, 2.4, 2.4); }
-  g.lineCap = 'round';
-  const items = map ? e.items : [sel], thin = map ? .45 : 1;
+  const { pic, sel, map, e } = shown, c = $('photo'), g = c.getContext('2d'), P = pic.pts; c.width = pic.c.width; c.height = pic.c.height; g.drawImage(pic.c, 0, 0); g.lineCap = 'round';
+  if (P) { g.fillStyle = 'rgba(255,255,255,.7)'; for (let n = 0; n < 468; n++) g.fillRect(P[n][0]-1, P[n][1]-1, 2.4, 2.4); }
+  const items = map ? e.items : [sel], N = items.length, thin = map ? .45 : 1;
   for (const [col, wd, blur] of [['#1f6bff', 14, 46], ['#1f6bff', 11, 18], ['#fff', 4.5, 0]]) {
     g.strokeStyle = g.fillStyle = col; g.lineWidth = wd*thin; g.shadowColor = '#1f6bff'; g.shadowBlur = blur*thin;
-    idx = 0;
+    if (!P) { // side view: only eyes, nose and mouth are known, so a ring shows where the part is
+      for (const [x, y] of pic.five) { g.beginPath(); g.arc(x, y, wd*.5, 0, 7); g.fill(); }
+      for (const k of new Set(items.filter(i => !map || !i.skipped).map(i => i.spot))) { const [x, y, R] = place(pic, k); g.beginPath(); g.arc(x, y, R*(1.6-.6*grow), 0, 6.2832*grow); g.stroke(); }
+      continue;
+    }
+    let idx = 0;
     for (const i of items) {
-      const q = Math.max(0, Math.min(1, map ? grow*2-idx++/N : grow)); if (!q) continue;
-      for (const [a, b] of i.lines) { g.beginPath(); g.moveTo(...P(a)); const A = P(a), B = P(b), M = [A[0]+(B[0]-A[0])*q, A[1]+(B[1]-A[1])*q]; g.lineTo(...M); g.stroke(); for (const n of [A, M]) { g.beginPath(); g.arc(...n, wd*thin*.9, 0, 7); g.fill(); } }
-      for (const n of i.spots || []) { g.beginPath(); g.arc(...P(n), (x1-x0)*k*(.05+.12*(1-q)), 0, 7*q); g.stroke(); }
+      const q = clamp(map ? grow*2-idx++/N : grow, 0, 1); if (!q) continue;
+      for (const [a, b] of i.lines) { const A = P[a], B = P[b], M = [A[0]+(B[0]-A[0])*q, A[1]+(B[1]-A[1])*q]; g.beginPath(); g.moveTo(...A); g.lineTo(...M); g.stroke(); for (const n of [A, M]) { g.beginPath(); g.arc(...n, wd*thin*.9, 0, 7); g.fill(); } }
+      for (const n of i.spots || []) { g.beginPath(); g.arc(...P[n], pic.wide*(.05+.12*(1-q)), 0, 7*q); g.stroke(); }
     }
   }
   g.shadowBlur = 0;
-  c.setAttribute('aria-label', `Your photo with ${map ? 'all features' : sel.name.toLowerCase()} drawn on it`);
+  c.setAttribute('aria-label', `Your photo with ${map ? 'all parts' : sel.name.toLowerCase()} drawn on it`);
 }
 $('again').addEventListener('click', () => { $('result').hidden = true; $('start').hidden = false; shown = null; $('photo').width = 0; rebuild(); drawFace(); scrollTo(0, 0); });

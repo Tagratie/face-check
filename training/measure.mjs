@@ -1,0 +1,10 @@
+// node measure.mjs <folder under data/lm> : landmarks -> all features, pose, expression  (4 pages in parallel)
+import fs from 'node:fs'; const {serve,launch}=await import('../tests/browser.mjs');
+const app=new URL('../app/',import.meta.url).pathname.slice(1), root=new URL('../data/lm/'+process.argv[2]+'/',import.meta.url).pathname.slice(1), P=+(process.argv[3]||5);
+const files=fs.readdirSync(root).filter(f=>f.endsWith('.jpg')), s=await serve({'/img/':root,'/':app}), out={};
+await Promise.all(Array.from({length:P},async(_,i)=>{const L=files.filter((_,j)=>j%P===i),b=await launch(); try{ await b.go(`http://localhost:${s.address().port}/pairs.js`);
+ Object.assign(out,await b.js(`(async()=>{const V=await import('/vendor/vision_bundle.js'),E=await import('/engine.js'),S=await import('/skin.js');
+ const T=await V.FaceLandmarker.createFromOptions(await V.FilesetResolver.forVisionTasks('/vendor/wasm'),{baseOptions:{modelAssetPath:'/vendor/face_landmarker.task',delegate:'CPU'},runningMode:'IMAGE',numFaces:1,minFaceDetectionConfidence:.2,minFacePresenceConfidence:.2,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});
+ const out={},c=document.createElement('canvas');c.width=c.height=640;const x=c.getContext('2d',{willReadFrequently:true});for(const f of ${JSON.stringify(L)}){const i=new Image();i.src='/img/'+f;await i.decode();x.drawImage(i,0,0);
+ const r=T.detect(c);if(!r.faceLandmarks.length){out[f]=null;continue}const m=r.facialTransformationMatrixes[0].data,q=E.pose(m),M=E.measure(E.align(r.faceLandmarks[0],640,640,m));Object.assign(M,S.skin(x,r.faceLandmarks[0],640,640));
+ const bs=Object.fromEntries(r.faceBlendshapes[0].categories.map(c=>[c.categoryName,c.score]));out[f]={yaw:q.yaw,pitch:q.pitch,roll:q.roll,smile:(bs.mouthSmileLeft+bs.mouthSmileRight)/2,jaw_open:bs.jawOpen,blink:(bs.eyeBlinkLeft+bs.eyeBlinkRight)/2,...M}}return out})()`))}finally{await b.close()}})); s.close(); fs.writeFileSync(root+'../'+process.argv[2]+'.json',JSON.stringify(out)); console.log(process.argv[2],files.length,'measured',Object.values(out).filter(Boolean).length);

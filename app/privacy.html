@@ -14,7 +14,7 @@
 <p><a href="./">Back to Face Check</a></p>
 <h1>Privacy and licences</h1>
 <h2>Your photo and your face</h2>
-<p>Your camera picture or photo is measured inside your own browser. It is never sent to this site or anyone else, and the page's security rules only let it connect to the site it came from. The code never sends your picture there either.</p>
+<p>Your camera picture or photo is rated and measured inside your own browser. It is never sent to this site or anyone else, and the page's security rules only let it connect to the site it came from. The code never sends your picture there either.</p>
 <p>Your photo, the measurements and the score exist only while the page is open. Close or reload it and they are gone.</p>
 <h2>What the site itself does</h2>
 <ul>
@@ -23,9 +23,25 @@
 <li>The camera is used only after you press the button and your browser asks you. It is switched off when the scan ends.</li>
 </ul>
 <h2>What the evaluation is not</h2>
-<p>It is not medical advice, not a diagnosis and not a judgement of beauty. It compares measurements with an average.</p>
+<p>It is not medical advice, not a diagnosis and not a judgement of your worth. It estimates how people would rate one photo, and it can be wrong.</p>
+<p>Face Check does not rate young children. If a face looks like one, you get a message instead of a number. Nobody is recognised or identified, only rated.</p>
 <h2>Licences</h2>
-<p>Face tracking uses MediaPipe Face Landmarker by Google, under the <a href="vendor/LICENSE-mediapipe.txt">Apache License 2.0</a>. The averages were worked out from public-domain official portraits. Those portraits are not part of this site.</p>
+<ul>
+<li>Finding faces: YuNet by Shiqi Yu and Yuantao Feng, <a href="vendor/LICENSE-yunet.txt">MIT licence</a>.</li>
+<li>Tracking points: MediaPipe Face Landmarker by Google, <a href="vendor/LICENSE-mediapipe.txt">Apache License 2.0</a>.</li>
+<li>Running the networks: ONNX Runtime Web by Microsoft, <a href="vendor/LICENSE-onnxruntime.txt">MIT licence</a>.</li>
+<li>The rating network (<code>rater.onnx</code>) and the averages (<code>norms.js</code>) were made for this site. They are under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener">CC BY-NC-SA 4.0</a>: not for commercial use, name the source, share changes the same way.</li>
+</ul>
+<p>The rating network learned from these collections. None of their pictures are part of this site.</p>
+<ul>
+<li>One Million Impressions: 1,004 computer-made faces with human ratings. J. Peterson, S. Uddenberg, T. Griffiths, A. Todorov, J. Suchow, Deep models of superficial face judgments, PNAS 2022. CC BY-NC-SA 4.0.</li>
+<li>Flickr-Faces-HQ by T. Karras, S. Laine and T. Aila, NVIDIA. CC BY-NC-SA 4.0.</li>
+<li>Synthetic Faces High Quality by D. Beniaguev. MIT licence.</li>
+<li>Example faces: averages from about 500 photos of public figures on Wikimedia Commons and a few TV promotion pictures. They show the network which faces count as a clear 10 and which as ordinary.</li>
+<li>Open Images by Google. Photos CC BY 2.0, annotations CC BY 4.0.</li>
+</ul>
+<p>It started as ConvNeXt-nano by Ross Wightman (<a href="vendor/LICENSE-mediapipe.txt">Apache License 2.0</a>) and learned to copy a larger network, CLIP by OpenAI (MIT licence).</p>
+<p>It was checked, but not trained, on the Face Research Lab London Set by L. DeBruine and B. Jones, CC BY 4.0.</p>
 </main>
 </body>
 </html>

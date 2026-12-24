@@ -85,17 +85,23 @@ export function drawFace(now = performance.now()) {
     const q = T*(1.2+r*.4); g.setLineDash([]); g.globalAlpha = 1; g.fillStyle = '#e8fdff'; g.beginPath(); g.arc(Math.cos(q)*s*(9.2+r*.55), Math.sin(q)*s*(9.2+r*.55)*(.35+.1*r), 4*k, 0, 7); g.fill(); g.restore();
   }
 }
-// Plays over the picture before the result: points light up behind a sweeping beam.
-export async function scanShow(photo, lm) {
+// Plays over the picture before the result: points light up behind a sweeping beam. Without tracked points (side views) rings close in on eyes, nose and mouth.
+export async function scanShow({ c: photo, pts, five }) {
   if (calm) return;
-  const c = $('scan'), g = c.getContext('2d'), w = c.width = photo.width, h = c.height = photo.height, u = w/500;
-  const xs = lm.map(p => p.x*w), ys = lm.map(p => p.y*h), top = Math.min(...ys)-h*.05, bot = Math.max(...ys)+h*.05; c.hidden = false;
+  const c = $('scan'), g = c.getContext('2d'), w = c.width = photo.width, h = c.height = photo.height, u = w/500, all = pts || five;
+  const ys = all.map(p => p[1]), top = Math.min(...ys)-h*.05, bot = Math.max(...ys)+h*.05; c.hidden = false;
   await tween(2100, t => {
     const y = top+(bot-top)*(t < .5 ? ease(t*2) : 1-ease(t*2-1)*.999), lit = t < .5 ? y : bot;
     g.drawImage(photo, 0, 0); g.fillStyle = `rgba(0,14,50,${.5*Math.sin(Math.PI*clamp(t*1.1, 0, 1))})`; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(110,190,255,.5)'; g.lineWidth = .6*u; g.beginPath();
-    for (const [a, b, d] of TRIS) if (ys[a] < lit) { g.moveTo(xs[a], ys[a]); g.lineTo(xs[b], ys[b]); g.lineTo(xs[d], ys[d]); } g.stroke();
-    g.fillStyle = '#d6fbff'; for (let n = 0; n < 468; n++) if (ys[n] < lit) { const near = Math.max(0, 1-Math.abs(ys[n]-y)/(h*.06)); g.beginPath(); g.arc(xs[n], ys[n], (1+near*3)*u, 0, 7); g.fill(); }
+    if (pts) {
+      g.strokeStyle = 'rgba(110,190,255,.5)'; g.lineWidth = .6*u; g.beginPath();
+      for (const [a, b, d] of TRIS) if (pts[a][1] < lit) { g.moveTo(...pts[a]); g.lineTo(...pts[b]); g.lineTo(...pts[d]); } g.stroke();
+      g.fillStyle = '#d6fbff'; for (let n = 0; n < 468; n++) if (ys[n] < lit) { const near = Math.max(0, 1-Math.abs(ys[n]-y)/(h*.06)); g.beginPath(); g.arc(...pts[n], (1+near*3)*u, 0, 7); g.fill(); }
+    } else five.forEach(([X, Y], i) => {
+      const q = ease(clamp(t*1.6-i*.12, 0, 1)); if (!q) return; g.strokeStyle = '#d6fbff'; g.lineWidth = 2*u; g.setLineDash([14*u, 7*u]); g.lineDashOffset = t*160*u;
+      g.beginPath(); g.arc(X, Y, (14+90*(1-q))*u, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = '#d6fbff'; g.beginPath(); g.arc(X, Y, 3.5*u*q, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(110,190,255,.6)'; g.lineWidth = u; g.beginPath(); for (const p of five) { g.moveTo(X, Y); g.lineTo(X+(p[0]-X)*q, Y+(p[1]-Y)*q); } g.stroke();
+    });
     const b = g.createLinearGradient(0, y-h*.07, 0, y+h*.07); b.addColorStop(0, 'rgba(53,224,255,0)'); b.addColorStop(.5, 'rgba(120,235,255,.75)'); b.addColorStop(1, 'rgba(53,224,255,0)'); g.fillStyle = b; g.fillRect(0, y-h*.07, w, h*.14);
   });
   c.hidden = true;

@@ -18,7 +18,12 @@ $('skip').addEventListener('click', () => hurry?.());
 
 function fit() { W = innerWidth; H = innerHeight; K = Math.min(2, devicePixelRatio || 1, Math.sqrt(3.6e6/(W*H))); c.width = Math.round(W*K); c.height = Math.round(H*K); }
 const clear = () => { if (innerWidth !== W || innerHeight !== H) fit(); g.setTransform(K, 0, 0, K, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); };
-const play = (ms, draw) => new Promise(done => { let end = false; const t0 = performance.now(), f = now => { const t = end ? ms : clamp(now-t0, 0, ms); if (!end) draw(t); t < ms ? requestAnimationFrame(f) : done(); }; hurry = () => { end = true; }; requestAnimationFrame(f); });
+// hold: the clock stands still at this point until ok() says yes.
+const play = (ms, draw, hold = ms, ok = () => true) => new Promise(done => {
+  let end = false, t0 = performance.now();
+  const f = now => { if ((end || now-t0 > hold) && !ok()) { end = false; t0 = now-hold; } const t = end ? ms : clamp(now-t0, 0, ms); if (!end) draw(t); t < ms ? requestAnimationFrame(f) : done(); };
+  hurry = () => { end = true; }; requestAnimationFrame(f);
+});
 // Where the face stands on the screen and how high it is. On narrow screens the values go below it instead of beside it.
 const spot = () => { const slim = W < 900; return { slim, X: W/2, Y: H*(slim ? .39 : .465), S: slim ? Math.min(H*.42, W*.96) : Math.min(H*.6, W*.33) }; };
 // The picture in grey. f: 1 is the whole picture, 0 the face. Everything beyond r fades into black.
@@ -36,9 +41,10 @@ export function labPhoto(canvas) {
 }
 
 // canvas: the picture. face: the found face. pts: its tracked points in the picture, or null in a full side view. parts: name, value and place of everything measured.
-// reveal() puts the result on the page. It is called at the flash, so the result comes out of the light.
-export async function scanShow({ canvas, face, pts, parts }, reveal) {
-  if (!moving()) { closeLab(); return reveal(); }
+// wait: something still being worked out, the last step doesn't start without it. reveal() puts the result on the page. It is called at the flash, so the result comes out of the light.
+export async function scanShow({ canvas, face, pts, parts, wait }, reveal) {
+  let busy = !!wait; if (wait) wait.then(() => { busy = false; });
+  if (!moving()) { await wait; closeLab(); return reveal(); }
   if (grey?.of !== canvas) labPhoto(canvas);
   const me = shows; lab.className = ''; $('skip').hidden = false; $('prog').style.width = 0;
   const xs = pts?.map(p => p.x), ys = pts?.map(p => p.y), [bx, by, bw, bh] = pts ? [Math.min(...xs), Math.min(...ys), Math.max(...xs)-Math.min(...xs), Math.max(...ys)-Math.min(...ys)] : face.box, fx = bx+bw/2, fy = by+bh/2;
@@ -95,7 +101,7 @@ export async function scanShow({ canvas, face, pts, parts }, reveal) {
       g.font = `400 ${clamp(rh*.43, 12, 18)}px ${FONT}`; g.fillStyle = '#a3a3a3'; g.textAlign = left ? 'left' : 'right'; g.fillText(p.name, x+sg*cw, y); g.fillStyle = '#fff'; g.globalAlpha = .16*v*a0; g.fillRect(left ? x-cw*v : x, y+rh*.42, cw*v, 1);
     }
     g.setTransform(K, 0, 0, K, 0, 0); if (out) light(g, X, Y, 30+S*1.1*out, out);
-  });
+  }, DONE, () => !busy);
 
   // The flash: the result appears while rings of light run outwards.
   const { X, Y, S } = spot(), bits = Array.from({ length: 170 }, () => ({ a: rnd(0, 6.2832), v: rnd(.12, 1), r: rnd(2, 8) })); $('skip').hidden = true; free(); reveal(); lab.className = 'end';

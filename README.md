@@ -6,7 +6,7 @@ Double-click `Start Face Check.bat` to run it on this PC. It opens http://localh
 
 ## How a photo gets its number
 1. `app/vision.js` finds every face with YuNet, at any angle, tilt and size, and turns the main one upright.
-2. The rating network `app/vendor/rater.onnx` looks at the whole face. It says how close it comes to example faces that count as a clear 10, and whether to compare it with men or with women. If it picks the wrong one, there is a switch next to the number.
+2. The rating network `app/vendor/rater.onnx` looks at the whole face. It says how close it comes to example faces that count as a clear 10, and whether to compare it with men or with women. If it picks the wrong one, there is a switch next to the number. For men a second network, `app/vendor/men.onnx`, looks closer and has the last word on that. It runs in its own thread (`app/men.js`) while the scan animation plays. If a device can't run it, the first network's answer stays.
 3. `app/engine.js` and `app/skin.js` measure 27 parts from MediaPipe's 478 points. A photo is measured twice, once mirrored, and the average counts. From the side only some of them can be measured.
 4. `app/score.js` puts the total together: two thirds the whole face, one third all parts, each scored by how good it looks. It also picks the words and tips. `app/norms.js` holds what is usual at each head turn, and the scale.
 
@@ -23,12 +23,12 @@ Everything runs in the browser. Photos never leave the device. The site is stati
 ## How good it is
 | Check | Women | Men |
 |---|---|---|
-| Telling actors known for their looks from other actors, in TV series the examples don't come from (1 is perfect, 0.5 is guessing) | 0.90 | 0.85 |
-| Agreement with 2,500 human raters on 102 people (1 is perfect, 0 is guessing). Only a check, the number doesn't try to match them | 0.70 | 0.67 |
+| Telling actors known for their looks from other actors, in TV series the examples don't come from (1 is perfect, 0.5 is guessing) | 0.90 | 0.89 |
+| Agreement with 2,500 human raters on 102 people (1 is perfect, 0 is guessing). Only a check, the number doesn't try to match them | 0.70 | 0.65 |
 
-Two photos of the same person usually differ by about 0.6 points. Turning the head to the half side or smiling changes the number by about 0.4.
+Two photos of the same person usually differ by about 0.6 points, more if years lie between them. Smiling changes the number by about 0.4. Turning the head to the half side changes it by about 0.4 for women and 0.7 for men. For men the hair counts too, so a photo that cuts it off can be far off. The page says so when that happens.
 
-Everyday photos of grown-ups: 28% get less than 3, 29% get 7 or more, 1.6% get 9 or more. The head turn does not change these shares.
+Everyday photos of grown-ups: 24% get less than 3, 29% get 7 or more, 1.3% get 9 or more. The head turn hardly changes these shares.
 At the same age, the averages of different backgrounds still differ by up to about 1 point. About 6% of women are compared with men by mistake, and about 1% of men with women (4% of men under 30).
 
 ## How it was made
@@ -42,5 +42,5 @@ All other pictures (sideways, tilted, tiny, dark, blurred, two people) are made 
 Push to `main`. `.github/workflows/pages.yml` publishes only `app/`.
 
 ## Licences
-The code has no licence of its own. The rating network and `norms.js` are CC BY-NC-SA 4.0, because they were learned from data under that licence: no commercial use.
+The code has no licence of its own. The rating network, the added output of the second network and `norms.js` are CC BY-NC-SA 4.0, because they were learned from data under that licence: no commercial use. The second network itself is PE-Core small by Meta, Apache License 2.0.
 All sources and the licences of the libraries are listed on the privacy page (`app/privacy.html`).

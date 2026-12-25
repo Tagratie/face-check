@@ -5,7 +5,7 @@ You need Python 3.12 with PyTorch, an NVIDIA graphics card with 8 GB or more, an
 
 The network on the site was stopped after about a third of the planned training. The rating itself is put together by hand from its answers:
 
-1. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. Half of the weight has two people picked by the person who made this page, the other half has about 80 other people known for their looks. For men 15% and for women 40% of it is built the same way from the small network's own view.
+1. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. The examples are about 80 people known for their looks and one woman and one man picked by the person who made this page. For women that one example has half of the weight, for men 5%. With half of the weight on one man, everyone who looked a bit like him got a very high number. For women 40% of it is built the same way from the small network's own view. Men get their final `likeM` from the second network below.
 2. **Man or woman.** The extra output `male`. The first version was often unsure with young men and then compared them with women.
 3. **The parts.** `norms.js` says what is usual. Which direction looks good was set by hand. How much a part counts is 30% set by hand and 70% how much good-looking and ordinary people differ in it. All parts together are a third of the number.
 4. **The scale.** Set by hand so that everyday faces fill the whole range from 1 to 10. It is the same for women and men.
@@ -15,6 +15,10 @@ How attractive raters find a face (`look`, `impression`) was part of earlier ver
 The extra outputs are new rows of the network's last layer, fitted by least squares to the teacher's answers on 37,800 faces. `likeM` uses only the men among them and `likeW` only the women, and young people count four times. The network itself was not trained again.
 Two things were then taken out of these rows: what only comes from a worse camera, another background, a smile or a turned head (measured on photos of the same people), and what only makes a face look more masculine or more feminine.
 The same faces cut out, lit and photographed a little differently also show which inner values of the network only wobble by chance. Those count less, so two photos of the same person end up closer together.
+
+## The second network, only for men
+The small network copied the teacher too loosely for men: on men it had never seen, its `likeM` went together with the teacher's only with r = 0.57 to 0.60. That gave some ordinary faces an 8. So `men.onnx` answers this one question again. It is Meta's [PE-Core small](https://huggingface.co/facebook/PE-Core-S16-384) (Apache License 2.0) at 384 pixels and reaches r = 0.67. It was not trained here. Only the last step is new: one row for its 384 values, fitted by least squares to the teacher's closeness on 20,700 everyday men, with young men counting four times. What comes only from a masculine look, an open mouth or a poor phone camera was taken out of that row.
+In the browser it gets the same four cut-outs of 224 pixels as the first network and enlarges them itself. Its weights are stored in 8 bits, which moves the answer by 0.02 of the usual spread.
 
 ## Data
 | What | Used for | Licence |

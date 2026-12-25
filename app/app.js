@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.js';
-import { loadNets, findFaces, cut, frame, angle, upright, rate } from './vision.js';
+import { loadNets, findFaces, cut, frame, angle, upright, rate, together, closer } from './vision.js';
 import { pose, align, measure } from './engine.js';
 import { skin } from './skin.js';
 import { TRIS } from './mesh.js';
@@ -20,7 +20,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
   try {
     const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};
     // Real byte counts. Hosts compress files, so Content-Length can't be trusted; TOTAL is the unpacked size.
-    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206120;
+    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206120 + 25027354;
     const fetchBytes = async url => {
       got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
@@ -29,10 +29,10 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
     };
     const get = url => fetchBytes(url).catch(() => nap(800).then(() => fetchBytes(url)));
     const bytes = url => get(url).then(b => b.arrayBuffer());
-    const [wasm, model, ort, find, rater] = await Promise.all([get(files.wasmBinaryPath), bytes('./vendor/face_landmarker.task'), bytes('./vendor/ort/ort-wasm-simd-threaded.wasm'), bytes('./vendor/yunet.onnx'), bytes('./vendor/rater.onnx')]);
+    const [wasm, model, ort, find, rater, second] = await Promise.all([get(files.wasmBinaryPath), bytes('./vendor/face_landmarker.task'), bytes('./vendor/ort/ort-wasm-simd-threaded.wasm'), bytes('./vendor/yunet.onnx'), bytes('./vendor/rater.onnx'), bytes('./vendor/men.onnx')]);
     say('Starting'); await nap(30);
     const wasmUrl = URL.createObjectURL(wasm); files.wasmBinaryPath = wasmUrl;
-    await loadNets({ wasm: ort, find, rate: rater });
+    await loadNets({ wasm: ort, find, rate: rater, second });
     tracker = await FaceLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1,
       minFaceDetectionConfidence: .2, minFacePresenceConfidence: .2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
@@ -115,7 +115,7 @@ $('cam').addEventListener('click', async () => {
       if (done >= NEED) {
         const nets = []; tell('Rating'); await nap(30);
         for (const b of best) { nets.push(await rate(b.c, b.r.f, 2)); await nap(0); if (me !== run) return; }
-        const net = Object.fromEntries(Object.keys(nets[0]).filter(k => k !== 'turn').map(k => [k, nets.reduce((t, n) => t+n[k], 0)/nets.length])), b = best[0].r;
+        const net = together(nets), b = best[0].r;
         const m = good.length < 5 ? b.m : Object.fromEntries(Object.keys(good[0].m).map(k => [k, median(good.map(x => x.m[k]))]));
         stopCam(); return finish({ ...b, m, net, live: true }, best[0].c, [b.f]);
       }
@@ -171,9 +171,10 @@ function closeUp(canvas, r) {
 async function finish(r, canvas, faces, n = 0, group = canvas) {
   const me = run, { net } = r; $('cam').disabled = $('pick').disabled = true;
   if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return fail('This looks like a young child. Face Check does not rate children.'); }
+  const wait = isMan(net) && closer(net); // the second network works while the scan runs
   r.before = last; const pic = closeUp(canvas, r), found = judge(r, canvas, faces), [x, y, w, h] = r.f.box, five = { five: r.f.p, mid: [x+w/2, y+h/2], wide: Math.max(w, h*.8) };
   const parts = found.e.items.filter(i => !i.skipped).map(i => ({ name: i.name, value: says(i, i.value), lines: i.lines, spots: i.spots || [], at: place(five, i.spot) }));
-  await scanShow({ canvas, face: r.f, pts: r.lm, parts }, () => { ready(); if (me === run) show(r, found, pic, canvas, faces, n, group); });
+  await scanShow({ canvas, face: r.f, pts: r.lm, parts, wait }, () => { ready(); if (me === run) show(r, wait ? judge(r, canvas, faces) : found, pic, canvas, faces, n, group); });
 }
 // What the numbers and the notes say. Runs again when someone switches between man and woman.
 function judge(r, canvas, faces) {
@@ -201,7 +202,13 @@ function judge(r, canvas, faces) {
 }
 function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
   const { net } = r, same = again && e.items.find(i => i.id === shown.sel.id);
-  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap: s => { net.as = s; show(r, judge(r, canvas, faces), pic, canvas, faces, n, group, true); } };
+  // The switch between man and woman. The first time a face is rated as a man, the second network has to look at it.
+  const swap = async s => {
+    net.as = s;
+    if (isMan(net) && net.views) { $('asM').setAttribute('aria-pressed', 'true'); $('asW').setAttribute('aria-pressed', 'false'); $('num').textContent = '…'; await closer(net); if (shown?.r !== r || net.as !== s) return; }
+    show(r, judge(r, canvas, faces), pic, canvas, faces, n, group, true);
+  };
+  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap };
   $('asM').setAttribute('aria-pressed', String(isMan(net))); $('asW').setAttribute('aria-pressed', String(!isMan(net)));
   $('num').textContent = e.overall.toFixed(1);
   $('groups').replaceChildren(...e.groups.filter(g => g.score != null).map((g, n) => {

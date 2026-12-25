@@ -31,8 +31,9 @@
 <li>Tracking points: MediaPipe Face Landmarker by Google, <a href="vendor/LICENSE-mediapipe.txt">Apache License 2.0</a>.</li>
 <li>Running the networks: ONNX Runtime Web by Microsoft, <a href="vendor/LICENSE-onnxruntime.txt">MIT licence</a>.</li>
 <li>The rating network (<code>rater.onnx</code>) and the averages (<code>norms.js</code>) were made for this site. They are under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener">CC BY-NC-SA 4.0</a>: not for commercial use, name the source, share changes the same way.</li>
+<li>The second network for men's faces (<code>men.onnx</code>) is PE-Core small by Meta, <a href="vendor/LICENSE-mediapipe.txt">Apache License 2.0</a>. Changed for this site: its numbers are stored in 8 bits, it takes smaller pictures and gives one new answer, how close a face comes to the example faces. That answer is under CC BY-NC-SA 4.0 like the rating network.</li>
 </ul>
-<p>The rating network learned from these collections. None of their pictures are part of this site.</p>
+<p>The rating network and the new answer of the second one learned from these collections. None of their pictures are part of this site.</p>
 <ul>
 <li>One Million Impressions: 1,004 computer-made faces with human ratings. J. Peterson, S. Uddenberg, T. Griffiths, A. Todorov, J. Suchow, Deep models of superficial face judgments, PNAS 2022. CC BY-NC-SA 4.0.</li>
 <li>Flickr-Faces-HQ by T. Karras, S. Laine and T. Aila, NVIDIA. CC BY-NC-SA 4.0.</li>

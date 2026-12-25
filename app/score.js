@@ -133,8 +133,9 @@ export const isMan = net => net.as ? net.as === 'm' : net.male > 0;
 // The whole face: how close it comes to example faces that are a clear 10. 0 is an ordinary face, 1 is one step above.
 // Age counts for nothing extra here, neither way. EVEN gives turned heads the same chance as faces from the front.
 export function whole(net) {
-  const g = +isMan(net), t = net.angle || 0, v = (clamp(g ? net.likeM : net.likeW, -3.5, 4)-WHOLE.mid[g])/WHOLE.sd[g];
-  return (along(EVEN.map(e => [e[0], e[1]]), t) + along(EVEN.map(e => [e[0], e[2]]), t)*v)*along(WHOLE.small, net.wide ?? 999);
+  const g = +isMan(net), t = net.angle || 0, E = EVEN[g], v = (clamp(g ? net.likeM : net.likeW, -3.5, 4)-WHOLE.mid[g])/WHOLE.sd[g];
+  const x = along(E.map(e => [e[0], e[1]]), t) + along(E.map(e => [e[0], e[2]]), t)*v, [a, k] = WHOLE.top;
+  return g ? Math.min(x, a+(x-a)*k) : x*along(WHOLE.small, net.wide ?? 999);
 }
 // How good a part looks compared with everyday people (0-100), as a number from 1 to 10 and as steps from the middle.
 const PART = [[0,1],[2,1.5],[10,2.3],[25,3.4],[50,5],[75,6.9],[90,8.3],[97,9.3],[100,10]], STEP = [-2.33,-1.64,-1.04,-.52,0,.52,1.04,1.64,2.33];

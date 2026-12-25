@@ -3,16 +3,17 @@
 import * as ort from './vendor/ort/ort.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-let finder, rater, men;
+let finder, rater, closely;
+const SHARE = .35; // how much of the say the second network has on women, tested best
 export async function loadNets({ wasm, find, rate, second }) {
   ort.env.wasm.numThreads = 1; ort.env.wasm.wasmBinary = wasm; ort.env.logLevel = 'error';
   const make = b => ort.InferenceSession.create(new Uint8Array(b), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  const own = thread(wasm, second).then(f => { men = f; }, e => console.warn('The second network did not start, the first one rates men alone.', e));
+  const own = thread(wasm, second).then(f => { closely = f; }, e => console.warn('The second network did not start, the first one rates alone.', e));
   finder = await make(find); rater = await make(rate); await own;
 }
-// Starts men.js in its own thread. Gives back a function: cut-outs of a face in, how close it comes to the examples out.
+// Starts second.js in its own thread. Gives back a function: cut-outs of a face in, how close it comes to the examples out.
 async function thread(wasm, model) {
-  const w = new Worker(new URL('./men.js', import.meta.url), { type: 'module' }), wait = new Map(); let n = 0;
+  const w = new Worker(new URL('./second.js', import.meta.url), { type: 'module' }), wait = new Map(); let n = 0;
   w.onmessage = ({ data: { id, v, error } }) => { const [ok, no] = wait.get(id); wait.delete(id); if (error) no(Error(error)); else ok(v); };
   w.onerror = e => { for (const [, no] of wait.values()) no(e); wait.clear(); };
   const ask = m => new Promise((ok, no) => { wait.set(++n, [ok, no]); w.postMessage({ ...m, id: n }); });
@@ -118,7 +119,7 @@ export const SIZE = 224;
 // What the network says about a face. look: how people would rate it next to everyday people of the same apparent age and
 // gender (0 is ordinary, 1 is one step above; only used for training). age in years; gender, weight, happy and well-groomed as raters see them, 0 to 100.
 // fresh: rested (+) or tired (-). child: above 0 it is more likely a child than a grown-up. Then its estimate of single parts, as they would measure from the front, whatever the angle.
-// likeM, likeW: how close a man's or a woman's face comes to the example faces that count as a clear 10 (0 is ordinary, 1 is one step above). For men closer() replaces it.
+// likeM, likeW: how close a man's or a woman's face comes to the example faces that count as a clear 10 (0 is ordinary, 1 is one step above). closer() sharpens both.
 // male: above 0 it is a man, close to 0 unsure.
 // After those come four chances: upright, or turned left by 90, 180, 270 degrees. The first view is not mirrored, so it decides.
 const OUT = ['look', 'age', 'gender', 'weight', 'happy', 'well-groomed', 'fresh', 'child', 'faceRatio', 'jaw', 'lowerFace', 'midface', 'lowerThird', 'chin', 'eyeSpacing', 'eyeWidth', 'eyeOpen', 'eyeTilt', 'browHeight', 'noseWidth', 'mouthWidth', 'lipFull', 'likeM', 'likeW', 'male'];
@@ -143,8 +144,8 @@ export function together(nets) {
   const N = 3*SIZE*SIZE, views = new Float32Array(nets.length*N); nets.forEach((n, i) => views.set(n.views.subarray(i%2*N, (i%2+1)*N), i*N));
   return keep(Object.fromEntries(Object.keys(nets[0]).filter(k => k !== 'turn').map(k => [k, nets.reduce((t, n) => t+n[k], 0)/nets.length])), views);
 }
-// For men the second network has the last word on likeM. It is asked once per face. If it can't run on this device or never answers, the first network's own answer stays.
+// The second network has the last word on likeM and a part of the say on likeW. It is asked once per face. If it can't run on this device or never answers, the first network's own answers stay.
 export async function closer(net) {
-  const { views } = net; net.views = null; if (!men || !views) return;
-  try { net.likeM = await Promise.race([men(views), new Promise((_, no) => setTimeout(no, 45000, Error('The second network took too long.')))]); } catch (e) { console.warn(e); }
+  const { views } = net; net.views = null; if (!closely || !views) return;
+  try { const [m, w] = await Promise.race([closely(views), new Promise((_, no) => setTimeout(no, 45000, Error('The second network took too long.')))]); net.likeM = m; net.likeW += SHARE*(w-net.likeW); } catch (e) { console.warn(e); }
 }

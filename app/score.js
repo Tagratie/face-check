@@ -132,10 +132,22 @@ export const toScore = v => one(clamp(along(SCALE, v), 1, 10));
 export const isMan = net => net.as ? net.as === 'm' : net.male > 0;
 // The whole face: how close it comes to example faces that are a clear 10. 0 is an ordinary face, 1 is one step above.
 // Age counts for nothing extra here, neither way. EVEN gives turned heads the same chance as faces from the front.
-export function whole(net) {
-  const g = +isMan(net), t = net.angle || 0, E = EVEN[g], v = (clamp(g ? net.likeM : net.likeW, -3.5, 4)-WHOLE.mid[g])/WHOLE.sd[g];
-  const x = along(E.map(e => [e[0], e[1]]), t) + along(E.map(e => [e[0], e[2]]), t)*v, [a, k] = WHOLE.top;
-  return g ? Math.min(x, a+(x-a)*k) : x*along(WHOLE.small, net.wide ?? 999);
+// An odd picture loses steps, see odd(). The better the face, the more it loses, so that an odd picture never gets a high number.
+export function whole(net, odd = net.odd || 0) {
+  const g = +isMan(net), t = net.angle || 0, E = EVEN[g], v = (clamp(g ? net.likeM : net.likeW, -3.5, 4)-WHOLE.mid[g])/WHOLE.sd[g], [a, k] = WHOLE.top[g];
+  const x = (along(E.map(e => [e[0], e[1]]), t) + along(E.map(e => [e[0], e[2]]), t)*v)*(g ? 1 : along(WHOLE.small, net.wide ?? 999));
+  const y = x > a ? a+(x-a)*k : x; return y - odd*(2.8+.8*odd*Math.max(0, y));
+}
+// How odd a picture is, 0 is normal, 1 a pulled face: the mouth open without a smile, both eyes shut, the camera far below. looks: what the tracker said
+// each time it looked at the face: b the expression, yaw and pitch how the head is turned (below 0 the camera looks up at it). A low jaw with shut lips
+// (mouthClose) is not an open mouth. The network helps out where the tracker is wrong: happy is how much of a smile it sees, angle how far it sees the head
+// turned, because in a side view the tracker can't tell. On 612 studio pictures of 102 people, serious and smiling, nothing counts.
+const ramp = (v, a, b) => clamp((v-a)/(b-a), 0, 1);
+export function odd(looks = [], { happy = 0, angle = 0 } = {}) {
+  const all = f => looks.reduce((s, l) => s+f(l)/looks.length, 0), two = k => all(l => (l.b[k+'Left']+l.b[k+'Right'])/2), smile = two('mouthSmile'), seen = looks.length ? 1-ramp(Math.max(angle, all(l => Math.abs(l.yaw))), 35, 50) : 0;
+  const mouth = seen*(1-ramp(happy, 50, 64))*ramp(Math.max(all(l => l.b.jawOpen-l.b.mouthClose), (two('mouthUpperUp')+two('mouthLowerDown'))/2)-smile, .2, .35);
+  const eyes = seen*(1-ramp(smile, .2, .5))*ramp(all(l => Math.min(l.b.eyeBlinkLeft, l.b.eyeBlinkRight)), .6, .8), below = seen*ramp(-all(l => l.pitch), 18, 34);
+  return { mouth, eyes, below, all: Math.min(1, mouth+.7*eyes+.6*below) };
 }
 // How good a part looks compared with everyday people (0-100), as a number from 1 to 10 and as steps from the middle.
 const PART = [[0,1],[2,1.5],[10,2.3],[25,3.4],[50,5],[75,6.9],[90,8.3],[97,9.3],[100,10]], STEP = [-2.33,-1.64,-1.04,-.52,0,.52,1.04,1.64,2.33];
@@ -186,6 +198,7 @@ export function evaluate(net, m, yaw = 0, skip = {}) {
     const step = at(QP, STEP, q)-i.good;
     return { id: i.id, name: x.name, how: g && x.man || x.how, up: i.up > 0, add: ((1-k)*(x.face || 0)*step + k*step*i.weight/all/WHOLE.c1[g])/norm };
   }).filter(Boolean).sort((a, b) => b.add-a.add).slice(0, MOST);
+  if (net.odd > .02) { fixes.unshift({ id: 'moment', name: 'A normal picture', how: 'Relaxed face, eyes open, camera at eye level.', up: true, add: (1-k)*(whole(net, 0)-face)/norm }); fixes.length = Math.min(fixes.length, MOST); }
   const most = fixes.reduce((s, x) => s+x.add, 0), potential = Math.max(overall, toScore(total+most)), tenths = Math.round((potential-overall)*10);
   for (const x of fixes) { x.part = x.add/most*tenths; x.gain = Math.floor(x.part+1e-9); }
   for (const x of [...fixes].sort((a, b) => (b.part-b.gain)-(a.part-a.gain)).slice(0, tenths-fixes.reduce((s, x) => s+x.gain, 0))) x.gain++;

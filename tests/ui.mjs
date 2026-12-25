@@ -1,10 +1,10 @@
 // node tests/ui.mjs <folder with front.jpg turned.jpg side.jpg child.jpg> <out folder> [sub]
-// Drives the real page in headless Edge. All other pictures (sideways, tilted, tiny, huge, group ...) are made from front.jpg and turned.jpg.
+// Drives the real page in headless Edge. All other pictures (sideways, tilted, tiny, huge, mouth open, group ...) are made from front.jpg and turned.jpg.
 import fs from 'node:fs'; import path from 'node:path'; import { spawn, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { serve, launch } from './browser.mjs';
 const [dir, out] = process.argv.slice(2), root = fileURLToPath(new URL('..', import.meta.url)); fs.mkdirSync(out, { recursive: true });
 execFileSync('python', ['-c', `
 import cv2,sys,numpy as np
-d,o=sys.argv[1:]; R=lambda n:cv2.imread(d+'/'+n+'.jpg'); W=lambda n,i:cv2.imwrite(o+'/'+n+'.png',i)
+d,o,net=sys.argv[1:]; R=lambda n:cv2.imread(d+'/'+n+'.jpg'); W=lambda n,i:cv2.imwrite(o+'/'+n+'.png',i)
 f,t,s,c=[R(n) for n in('front','turned','side','child')]; h=900
 fit=lambda i,h:cv2.resize(i,(round(i.shape[1]*h/i.shape[0]),h),interpolation=cv2.INTER_AREA if i.shape[0]>h else cv2.INTER_CUBIC)
 f,t,s,c=[fit(i,h) for i in(f,t,s,c)]; W('front',f); W('turned',t); W('side',s); W('child',c)
@@ -16,10 +16,14 @@ W('two',np.hstack([f,fit(t,700+200)])); q=fit(f,560); z=np.full((900,q.shape[1],
 cv2.imwrite(o+'/big.jpg',cv2.resize(f,(round(w*8064/H),8064),interpolation=cv2.INTER_CUBIC)); cv2.imwrite(o+'/web.webp',f); cv2.imwrite(o+'/clear.png',np.dstack([f,np.where(f.min(2)>190,0,255).astype(np.uint8)]))
 e=b'Exif\\0\\0MM\\0*\\0\\0\\0\\x08\\0\\x01\\x01\\x12\\0\\x03\\0\\0\\0\\x01\\0\\x06'+bytes(6); j=cv2.imencode('.jpg',cv2.rotate(f,cv2.ROTATE_90_COUNTERCLOCKWISE))[1].tobytes(); open(o+'/exif.jpg','wb').write(j[:2]+b'\\xff\\xe1'+(len(e)+2).to_bytes(2,'big')+e+j[2:]) # a phone photo stored sideways
 open(o+'/bad.png','w').write('nope')
+# the same face with its mouth wide open: everything below the lips moves down, dark in between
+q=cv2.FaceDetectorYN.create(net,'',(w,H)).detect(f)[1][0]; x,y,r=(q[10]+q[12])/2,(q[11]+q[13])/2,abs(q[12]-q[10])*.42; X,Y=np.meshgrid(np.arange(w,dtype=np.float32),np.arange(H,dtype=np.float32)); u=Y-y
+g=cv2.GaussianBlur(.9*r*np.sqrt(np.clip(1-((X-x)/r)**2,0,1)),(9,1),0); k=cv2.GaussianBlur(((u>0)&(u<g)).astype(np.float32),(5,5),0)[...,None]
+W('odd',(cv2.remap(f,X,np.where(u>g,Y-g*np.clip(1-(u-g)/(2.7*r),0,1),Y).astype(np.float32),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)*(1-k)+np.float32([35,22,45])*k).astype(np.uint8))
 cv2.imwrite(o+'/cam.png',fit(f,480)); cv2.imwrite(o+'/cams.png',fit(s,480))
 for n,i in(('cam',fit(f,480)),('cams',fit(s,480))):
     a=np.full((480,640,3),150,np.uint8); i=i[:,:640]; x=(640-i.shape[1])//2; a[:,x:x+i.shape[1]]=i; j=cv2.imencode('.jpg',a)[1].tobytes(); open(o+'/'+n+'.mjpeg','wb').write(j*30)
-`, dir, out]);
+`, dir, out, root+'app/vendor/yunet.onnx'], { stdio: ['ignore', 'inherit', 'ignore'] });
 const sub = process.argv[4] === 'sub', web = sub && await serve({ '/face-check/': root+'app/' }), BASE = sub ? `http://localhost:${web.address().port}/face-check/` : 'http://localhost:8791/';
 const srv = !sub && spawn('python', [root+'/serve.py', '8791', '--no-open'], { stdio: 'ignore' }); const res = []; const t = (n, ok, x = '') => { res.push(ok); console.log(ok ? 'PASS' : 'FAIL', n, x); };
 const file = async (b, f) => { const { root: r } = await b.cdp('DOM.getDocument'); const { nodeId } = await b.cdp('DOM.querySelector', { nodeId: r.nodeId, selector: '#file' }); await b.cdp('DOM.setFileInputFiles', { nodeId, files: [path.resolve(out, f)] }); };
@@ -52,15 +56,15 @@ async function photoFlow() {
     const duo = await b.js(`(()=>{const p=face.getBoundingClientRect(),r=document.querySelector('.ring').getBoundingClientRect();return p.top+scrollY<60&&p.width>120&&r.left>=p.right&&r.top<p.bottom})()`); t('phone: face on top, score right next to it', duo); await exported(b, F.n, 'phone_export'); await potential(b, 'phone'); t('phone: potential right under face and score', await b.js(`(()=>{const p=pot.getBoundingClientRect(),f=face.getBoundingClientRect();return p.top>=f.bottom&&p.top<f.bottom+60&&p.width>innerWidth*.85&&document.documentElement.scrollWidth<=innerWidth})()`));
     await b.js('again.click()'); await b.sleep(200); t('no sideways scroll on phone (start)', await b.js('document.documentElement.scrollWidth<=375')); await b.shot(out+'/phone_start.png', true);
     t('uploads to other sites are blocked', await b.js(`fetch('https://example.com/',{mode:'no-cors'}).then(()=>false,()=>true)`)); b.reqs.splice(0, b.reqs.length, ...b.reqs.filter(u => u !== 'https://example.com/')); const k = b.logs.findIndex(l => /example\.com/.test(l)); if (k >= 0) b.logs.length = k;
-    t('nothing leaves this PC', b.reqs.every(u => u.startsWith(BASE) || /^(blob:|data:|about:)/.test(u)), b.reqs.filter(u => !/localhost|^blob|^data|^about/.test(u)).join()); const L = b.logs.filter(l => !/INFO|createImageBitmap|InvalidStateError|decod/i.test(l)); t('no script errors', !L.length, L.join('\n')); t('the second network runs in its own thread', b.reqs.some(u => /men\.onnx$/.test(u)) && await b.js(`performance.getEntriesByType('resource').some(e=>/men\\.js$/.test(e.name))`));
+    t('nothing leaves this PC', b.reqs.every(u => u.startsWith(BASE) || /^(blob:|data:|about:)/.test(u)), b.reqs.filter(u => !/localhost|^blob|^data|^about/.test(u)).join()); const L = b.logs.filter(l => !/INFO|createImageBitmap|InvalidStateError|decod/i.test(l)); t('no script errors', !L.length, L.join('\n')); t('the second network runs in its own thread', b.reqs.some(u => /second\.onnx$/.test(u)) && await b.js(`performance.getEntriesByType('resource').some(e=>/second\\.js$/.test(e.name))`));
     await b.go(BASE+'privacy.html'); t('privacy page works on phone', await b.js(`document.querySelectorAll('h2').length===4&&document.documentElement.scrollWidth<=375`)); await b.shot(out+'/privacy.png', true);
   } finally { await b.close(); }
 }
-// The potential has to be exactly the number plus the listed fixes, and every fix has to open its part.
+// The potential has to be exactly the number plus the listed fixes, and every fix has to open its part. 'moment' (a normal picture) has none.
 async function potential(b, name) {
   const P = await b.js(`({n:+num.textContent,p:+potNum.textContent,head:fixLead.textContent,hidden:fixes.hidden,off:pot.disabled,L:[...document.querySelectorAll('.fix')].map(x=>[x.dataset.fix,+x.querySelector('em').textContent,x.querySelector('span').textContent.length>10])})`), sum = Math.round((P.n+P.L.reduce((s, x) => s+x[1], 0))*10)/10;
   t(name+': potential is the number plus the fixes', P.p === sum && P.p >= P.n && P.p <= 10 && P.L.length <= 6 && P.L.every(x => x[1] >= .1 && x[2]) && P.hidden === !P.L.length && P.off === P.hidden && (P.hidden || P.head.endsWith(P.p.toFixed(1))), `${P.n} to ${P.p}: ${P.L.map(x => x[0]+' +'+x[1]).join(', ')}`);
-  let ok = true; for (const [id, g] of P.L) ok &&= await b.js(`(()=>{document.querySelector('[data-fix="${id}"]').click();const h=document.querySelector('#detail h4');return document.querySelector('.tile[aria-pressed=true]').dataset.id==='${id}'&&!!h&&h.textContent.includes('+${g.toFixed(1)}')&&document.querySelectorAll('#detail li').length>0&&!/Nothing to (change|fix)/.test(document.querySelector('#detail ul').textContent)})()`); t(name+': every fix opens its part with tips', ok);
+  let ok = true; for (const [id, g] of P.L) if (id === 'moment') await b.js(`document.querySelector('[data-fix=moment]').click()`); else ok &&= await b.js(`(()=>{document.querySelector('[data-fix="${id}"]').click();const h=document.querySelector('#detail h4');return document.querySelector('.tile[aria-pressed=true]').dataset.id==='${id}'&&!!h&&h.textContent.includes('+${g.toFixed(1)}')&&document.querySelectorAll('#detail li').length>0&&!/Nothing to (change|fix)/.test(document.querySelector('#detail ul').textContent)})()`); t(name+': every fix opens its part with tips', ok);
   return P;
 }
 // Presses Export: a picture with the right name and content has to land in the downloads.
@@ -76,6 +80,7 @@ async function angleFlow() {
   const b = await launch(); try {
     await b.size(1280, 860); await start(b, '?calm'); const F = await see(b, 'front.png');
     for (const [f, d] of [['rot90', .3], ['rot180', .3], ['rot270', .3], ['tilt', .7], ['tiny', .9], ['grey', .9], ['dark', 1], ['blur', 1.2], ['mirror', .5], ['close', 3.3], ['clear', .5], ['big.jpg', .3], ['web.webp', .3], ['exif.jpg', .4]]) { const r = await see(b, f.includes('.') ? f : f+'.png'); t(f+' photo scores like the original', !r.hidden && Math.abs(r.n-F.n) <= d && (f !== 'close' || /cut off/.test(r.notes)), `${r.hidden ? r.say : r.n} vs ${F.n}, not visible ${r.na}`); if (f === 'rot90') await b.shot(out+'/rot90.png'); }
+    const O = await see(b, 'odd.png'); t('mouth wide open: a very low number, and the page says why', !O.hidden && O.n < 2.5 && F.n-O.n > 1 && /odd moment: your mouth was open/.test(O.notes) && !/odd moment/.test(F.notes), `${O.n} vs ${F.n}`); const OP = await potential(b, 'mouth open'); t('a normal picture is the first fix', OP.L[0]?.[0] === 'moment' && Math.abs(OP.n+OP.L[0][1]-F.n) < 2, JSON.stringify(OP.L)); await b.js('scrollTo(0,0)'); await b.shot(out+'/odd_result.png');
     const T = await see(b, 'turned.png'); t('turned head gets a score and most parts', !T.hidden && T.na <= 11 && T.est >= 5, `${T.n}, not visible ${T.na}, estimated ${T.est}`); await potential(b, 'turned'); await b.shot(out+'/turned.png', true);
     const S = await see(b, 'side.png'); t('full side view gets a score and many parts', !S.hidden && /any angle/.test(S.notes) && S.na <= 16 && S.est >= 8, `${S.n}, not visible ${S.na}, estimated ${S.est}`); await potential(b, 'side'); await b.shot(out+'/side.png', true);
     await b.js('fMap.click()'); await b.sleep(200); await b.shot(out+'/side_map.png'); await b.js(`document.querySelector('.tile[data-id=symmetry]').click()`); t('parts that are not visible say why', await b.js(`/needs a photo from the front/.test(detail.innerText)`)); await b.js(`document.querySelector('.tile[data-id=noseWidth]').click()`); t('estimates are marked', await b.js(`/this is an estimate/.test(detail.innerText)`)); await b.sleep(150); await b.shot(out+'/side_nose.png');

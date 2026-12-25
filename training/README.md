@@ -5,7 +5,7 @@ You need Python 3.12 with PyTorch, an NVIDIA graphics card with 8 GB or more, an
 
 The network on the site was stopped after about a third of the planned training. The rating itself is put together by hand from its answers:
 
-1. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. The examples are about 80 people known for their looks and one woman and one man picked by the person who made this page. For women that one example has half of the weight, for men 5%. With half of the weight on one man, everyone who looked a bit like him got a very high number. For women 40% of it is built the same way from the small network's own view. Men get their final `likeM` from the second network below.
+1. **Closeness to a clear 10.** The extra outputs `likeM` and `likeW` are plain averages, not training: the teacher's view of example faces minus its view of ordinary people, scaled by how much everyday faces vary. The examples are about 80 people known for their looks and one woman and one man picked by the person who made this page. For women that one example has half of the weight, for men 5%. With half of the weight on one man, everyone who looked a bit like him got a very high number. For women 40% of it is built the same way from the small network's own view. The second network below then takes over for men and adds its part for women.
 2. **Man or woman.** The extra output `male`. The first version was often unsure with young men and then compared them with women.
 3. **The parts.** `norms.js` says what is usual. Which direction looks good was set by hand. How much a part counts is 30% set by hand and 70% how much good-looking and ordinary people differ in it. All parts together are a third of the number.
 4. **The scale.** Set by hand so that everyday faces fill the whole range from 1 to 10. It is the same for women and men.
@@ -16,9 +16,14 @@ The extra outputs are new rows of the network's last layer, fitted by least squa
 Two things were then taken out of these rows: what only comes from a worse camera, another background, a smile or a turned head (measured on photos of the same people), and what only makes a face look more masculine or more feminine.
 The same faces cut out, lit and photographed a little differently also show which inner values of the network only wobble by chance. Those count less, so two photos of the same person end up closer together.
 
-## The second network, only for men
-The small network copied the teacher too loosely for men: on men it had never seen, its `likeM` went together with the teacher's only with r = 0.57 to 0.60. That gave some ordinary faces an 8. So `men.onnx` answers this one question again. It is Meta's [PE-Core small](https://huggingface.co/facebook/PE-Core-S16-384) (Apache License 2.0) at 384 pixels and reaches r = 0.67. It was not trained here. Only the last step is new: one row for its 384 values, fitted by least squares to the teacher's closeness on 20,700 everyday men, with young men counting four times. What comes only from a masculine look, an open mouth or a poor phone camera was taken out of that row.
-In the browser it gets the same four cut-outs of 224 pixels as the first network and enlarges them itself. Its weights are stored in 8 bits, which moves the answer by 0.02 of the usual spread.
+## The second network
+The small network copied the teacher too loosely for men: on men it had never seen, its `likeM` went together with the teacher's only with r = 0.57 to 0.60. That gave some ordinary faces an 8. So `second.onnx` answers the same question again. It is Meta's [PE-Core small](https://huggingface.co/facebook/PE-Core-S16-384) (Apache License 2.0) at 384 pixels. It was not trained here. Only the last step is new: two rows for its 384 values, fitted by least squares to the teacher's closeness.
+
+- **Men:** fitted on 20,700 everyday men, young men counting four times. It reaches r = 0.67 and replaces the first network's `likeM`.
+- **Women:** fitted on 18,600 everyday women. The one woman picked by the person who made this page has three quarters of the weight in it. It gets 35% of the say, the first network's `likeW` keeps 65%. That told actresses known for their looks from others better than either share alone (0.95 instead of 0.91), and two photos of the same woman stay as close together as before.
+
+What comes only from a masculine look, an open mouth or a poor phone camera was taken out of both rows.
+In the browser it gets the same four cut-outs of 224 pixels as the first network and enlarges them itself. Its weights are stored in 8 bits, which moves the answers by 0.02 (men) and 0.05 (women) of the usual spread.
 
 ## Data
 | What | Used for | Licence |

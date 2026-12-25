@@ -3,7 +3,7 @@ import { loadNets, findFaces, cut, frame, angle, upright, rate, together, closer
 import { pose, align, measure } from './engine.js';
 import { skin } from './skin.js';
 import { TRIS } from './mesh.js';
-import { evaluate, isMan, says, full } from './score.js';
+import { evaluate, isMan, says, full, odd } from './score.js';
 import { moving, tween, countUp, scramble, burst, drawFace, rebuild, setLoad } from './fx.js';
 import { openLab, closeLab, labPhoto, scanShow, tell } from './scan.js';
 import { drawCard, portrait } from './card.js';
@@ -20,7 +20,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
   try {
     const files = await FilesetResolver.forVisionTasks('./vendor/wasm'), got = {};
     // Real byte counts. Hosts compress files, so Content-Length can't be trusted; TOTAL is the unpacked size.
-    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206120 + 25027354;
+    const TOTAL = 9574032 + 3758596 + 14848852 + 229738 + 15206120 + 25028126;
     const fetchBytes = async url => {
       got[url] = 0; const r = await fetch(url); if (!r.ok) throw Error(`${url}: ${r.status}`);
       const rd = r.body.getReader(), parts = [];
@@ -29,7 +29,7 @@ const ready = () => { $('cam').disabled = $('pick').disabled = !tracker; };
     };
     const get = url => fetchBytes(url).catch(() => nap(800).then(() => fetchBytes(url)));
     const bytes = url => get(url).then(b => b.arrayBuffer());
-    const [wasm, model, ort, find, rater, second] = await Promise.all([get(files.wasmBinaryPath), bytes('./vendor/face_landmarker.task'), bytes('./vendor/ort/ort-wasm-simd-threaded.wasm'), bytes('./vendor/yunet.onnx'), bytes('./vendor/rater.onnx'), bytes('./vendor/men.onnx')]);
+    const [wasm, model, ort, find, rater, second] = await Promise.all([get(files.wasmBinaryPath), bytes('./vendor/face_landmarker.task'), bytes('./vendor/ort/ort-wasm-simd-threaded.wasm'), bytes('./vendor/yunet.onnx'), bytes('./vendor/rater.onnx'), bytes('./vendor/second.onnx')]);
     say('Starting'); await nap(30);
     const wasmUrl = URL.createObjectURL(wasm); files.wasmBinaryPath = wasmUrl;
     await loadNets({ wasm: ort, find, rate: rater, second });
@@ -46,21 +46,21 @@ const between = (L, a, b) => ({ x: (L[a].x+L[b].x)/2, y: (L[a].y+L[b].y)/2 });
 // Tracks 478 points on one face, turned upright and enlarged first, so tilt and size don't matter. From the far side of a
 // full side view there is nothing to track; then lm stays null and only the whole-face rating is used.
 function study(canvas, f, twice) {
-  const up = upright(canvas, f), W = up.canvas.width, r = tracker.detect(up.canvas), s = { f, m: {}, lm: null, yaw: angle(f), pitch: 0, smile: 0, jaw: 0, blink: 0, light: 60, lightGap: 0 };
+  const up = upright(canvas, f), W = up.canvas.width, r = tracker.detect(up.canvas), s = { f, m: {}, lm: null, yaw: angle(f), pitch: 0, smile: 0, jaw: 0, blink: 0, light: 60, lightGap: 0, looks: [] };
   if (!r.faceLandmarks.length) return s;
   const L = r.faceLandmarks[0], q = pose(r.facialTransformationMatrixes[0].data), at = p => up.at(p.x, p.y);
   const [ax, ay] = at(between(L, 33, 133)), [bx, by] = at(between(L, 362, 263)), miss = Math.max(Math.hypot(ax-f.p[0][0], ay-f.p[0][1]), Math.hypot(bx-f.p[1][0], by-f.p[1][1]));
   if (miss > frame(f).half*.45) return s; // that was some other face
-  const bs = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), { light, lightGap, ...sk } = skin(up.canvas.getContext('2d', { willReadFrequently: true }), L, W, W);
+  const face = d => Object.fromEntries(d.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score])), bs = face(r), looks = [{ b: bs, yaw: q.yaw, pitch: q.pitch }], { light, lightGap, ...sk } = skin(up.canvas.getContext('2d', { willReadFrequently: true }), L, W, W);
   const m = measure(align(L, W, W, r.facialTransformationMatrixes[0].data)); let yaw = Math.abs(q.yaw);
   // The tracker is never quite the same on both sides. So a photo is measured a second time, mirrored, and the average counts.
   if (twice) {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = W; g.setTransform(-1, 0, 0, 1, W, 0); g.drawImage(up.canvas, 0, 0);
     const b = tracker.detect(c), M = b.faceLandmarks[0];
-    if (M && Math.hypot(1-M[1].x-L[1].x, M[1].y-L[1].y) < .08) { const T = b.facialTransformationMatrixes[0].data, n = measure(align(M, W, W, T)); for (const k in m) m[k] = (m[k]+n[k])/2; yaw = (yaw+Math.abs(pose(T).yaw))/2; }
+    if (M && Math.hypot(1-M[1].x-L[1].x, M[1].y-L[1].y) < .08) { const T = b.facialTransformationMatrixes[0].data, n = measure(align(M, W, W, T)), p = pose(T); for (const k in m) m[k] = (m[k]+n[k])/2; yaw = (yaw+Math.abs(p.yaw))/2; looks.push({ b: face(b), yaw: p.yaw, pitch: p.pitch }); }
   }
   const [x0, y0] = up.at(0, 0), [x1, y1] = up.at(1, 0), size = Math.hypot(x1-x0, y1-y0); // z is only for the head in 3D while analysing
-  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y, z: p.z*size }; }), yaw, pitch: Math.abs(q.pitch-4), light, lightGap,
+  return Object.assign(s, { lm: L.map(p => { const [x, y] = at(p); return { x, y, z: p.z*size }; }), yaw, pitch: Math.abs(q.pitch-4), light, lightGap, looks,
     m: { ...m, ...sk },
     smile: (bs.mouthSmileLeft+bs.mouthSmileRight)/2, jaw: bs.jawOpen, blink: (bs.eyeBlinkLeft+bs.eyeBlinkRight)/2 });
 }
@@ -101,7 +101,7 @@ $('cam').addEventListener('click', async () => {
           : r.yaw > 10 ? 'Any angle works. Face the camera to measure everything' : r.blink > .5 ? 'Open your eyes' : r.lightGap > 25 ? 'Light comes from one side. Face it' : '';
         done += hint ? .4 : 1; if (!hint) good.push(r);
         // Keep the clearest pictures for the rating.
-        const value = (hint ? 0 : 1) + (r.lm ? .5 : 0) - r.yaw/90 - r.blink*.3 + Math.min(.3, share)*Math.random()*.2;
+        const value = (hint ? 0 : 1) + (r.lm ? .5 : 0) - r.yaw/90 - r.blink*.3 - odd(r.looks).all*.6 + Math.min(.3, share)*Math.random()*.2;
         if (best.length < KEEP || value > best.at(-1).value) {
           const c = best.length < KEEP ? document.createElement('canvas') : best.pop().c; c.width = cv.width; c.height = cv.height; c.getContext('2d', { willReadFrequently: true }).drawImage(cv, 0, 0);
           best.push({ value, r, c }); best.sort((a, b) => b.value-a.value);
@@ -117,7 +117,7 @@ $('cam').addEventListener('click', async () => {
         for (const b of best) { nets.push(await rate(b.c, b.r.f, 2)); await nap(0); if (me !== run) return; }
         const net = together(nets), b = best[0].r;
         const m = good.length < 5 ? b.m : Object.fromEntries(Object.keys(good[0].m).map(k => [k, median(good.map(x => x.m[k]))]));
-        stopCam(); return finish({ ...b, m, net, live: true }, best[0].c, [b.f]);
+        stopCam(); return finish({ ...b, m, net, live: true, looks: best.flatMap(x => x.r.looks) }, best[0].c, [b.f]);
       }
     }
     setTimeout(step, 50);
@@ -171,10 +171,10 @@ function closeUp(canvas, r) {
 async function finish(r, canvas, faces, n = 0, group = canvas) {
   const me = run, { net } = r; $('cam').disabled = $('pick').disabled = true;
   if (net.child > CHILD) { ready(); shown = null; $('result').hidden = true; $('start').hidden = false; return fail('This looks like a young child. Face Check does not rate children.'); }
-  const wait = isMan(net) && closer(net); // the second network works while the scan runs
+  const wait = closer(net); r.odd = odd(r.looks, net); net.odd = r.odd.all; // the second network works while the scan runs
   r.before = last; const pic = closeUp(canvas, r), found = judge(r, canvas, faces), [x, y, w, h] = r.f.box, five = { five: r.f.p, mid: [x+w/2, y+h/2], wide: Math.max(w, h*.8) };
   const parts = found.e.items.filter(i => !i.skipped).map(i => ({ name: i.name, value: says(i, i.value), lines: i.lines, spots: i.spots || [], at: place(five, i.spot) }));
-  await scanShow({ canvas, face: r.f, pts: r.lm, parts, wait }, () => { ready(); if (me === run) show(r, wait ? judge(r, canvas, faces) : found, pic, canvas, faces, n, group); });
+  await scanShow({ canvas, face: r.f, pts: r.lm, parts, wait }, () => { ready(); if (me === run) show(r, judge(r, canvas, faces), pic, canvas, faces, n, group); });
 }
 // What the numbers and the notes say. Runs again when someone switches between man and woman.
 function judge(r, canvas, faces) {
@@ -182,6 +182,8 @@ function judge(r, canvas, faces) {
   const skip = {}, notes = [], drop = (ids, why) => ids.forEach(i => skip[i] = why);
   const smiling = r.lm ? r.smile > .35 : net.happy > 62;
   if (faces.length > 1) notes.push(`There are ${faces.length} faces in this picture. Pick another one under the photo.`);
+  const o = r.odd, why = [o.mouth > .15 && 'your mouth was open without a smile', o.eyes > .15 && 'your eyes were shut', o.below > .15 && 'the camera was far below your face'].filter(Boolean);
+  if (why.length) notes.push(`This picture caught an odd moment: ${why.join(' and ')}. That pulls the number far down.`);
   if (smiling) { notes.push('You were smiling. The mouth is only measured on a relaxed face.'); drop(['mouthWidth', 'mouthLevel', 'lipFull', 'lipRatio', 'noseWidth'], 'You were smiling, which stretches it.'); drop(['puffiness', 'eyeOpen'], 'Smiling lifts the cheeks and narrows the eyes.'); }
   if (r.jaw > .12) drop(['lowerThird', 'chin', 'faceRatio', 'lipFull', 'lipRatio', 'puffiness'], 'Your mouth was open.');
   if (r.blink > .5) drop(['eyeOpen', 'puffiness'], 'Your eyes were partly closed.');
@@ -202,13 +204,7 @@ function judge(r, canvas, faces) {
 }
 function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
   const { net } = r, same = again && e.items.find(i => i.id === shown.sel.id);
-  // The switch between man and woman. The first time a face is rated as a man, the second network has to look at it.
-  const swap = async s => {
-    net.as = s;
-    if (isMan(net) && net.views) { $('asM').setAttribute('aria-pressed', 'true'); $('asW').setAttribute('aria-pressed', 'false'); $('num').textContent = '…'; await closer(net); if (shown?.r !== r || net.as !== s) return; }
-    show(r, judge(r, canvas, faces), pic, canvas, faces, n, group, true);
-  };
-  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap };
+  shown = { e, r, pic, off, good, sel: null, filter: 'all', map: false, fresh: true, swap: s => { net.as = s; show(r, judge(r, canvas, faces), pic, canvas, faces, n, group, true); } };
   $('asM').setAttribute('aria-pressed', String(isMan(net))); $('asW').setAttribute('aria-pressed', String(!isMan(net)));
   $('num').textContent = e.overall.toFixed(1);
   $('groups').replaceChildren(...e.groups.filter(g => g.score != null).map((g, n) => {
@@ -220,7 +216,7 @@ function show(r, { e, notes, off, good }, pic, canvas, faces, n, group, again) {
   pot.textContent = to.toFixed(1); $('potBy').textContent = N ? `with ${N} ${N > 1 ? 'fixes' : 'fix'}` : 'Nothing left to fix'; $('pot').disabled = $('fixes').hidden = !N; $('fixLead').textContent = `How to get to ${to.toFixed(1)}`;
   $('fixList').replaceChildren(...e.fixes.map((x, n) => {
     const li = el('li'), b = el('button', null, 'fix'); b.type = 'button'; b.dataset.fix = x.id; li.style.setProperty('--i', n); b.append(el('b', x.name), el('em', '+' + x.gain.toFixed(1)), el('span', x.how));
-    b.addEventListener('click', () => { select(e.items.find(i => i.id === x.id)); toPhoto(); }); li.append(b); return li;
+    b.addEventListener('click', () => { const i = e.items.find(i => i.id === x.id); if (i) select(i); toPhoto(); }); li.append(b); return li;
   }));
   $('arc2').setAttribute('stroke-dasharray', '0 100'); if (late) pot.textContent = from.toFixed(1);
   nap(late).then(() => tween(1300, t => { if (shown?.e !== e) return; const q = 1-(1-t)**3; pot.textContent = (from+(to-from)*q).toFixed(1); $('arc2').setAttribute('stroke-dasharray', `0 ${from*10} ${(to-from)*10*q} 100`); }));

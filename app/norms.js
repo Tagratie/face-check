@@ -5,10 +5,10 @@ export const TURN = [2.5, 8.5, 16, 25, 36], QP = [1, 5, 15, 30, 50, 70, 85, 95, 
 // The rating (0 is an ordinary face) to the 1-10 number, the same for women and men. The full range is used: the middle is just under 5, a bit more than a quarter get less than 3, about as many 7 or more, only a very few 9 or 10.
 export const SCALE = [[-2.4, 1], [-1.6, 1.4], [-1, 2], [-0.6, 2.8], [0, 4.7], [0.3, 5.8], [0.6, 6.8], [0.9, 7.4], [1.3, 7.9], [1.7, 8.3], [2.1, 8.6], [2.5, 8.9], [2.9, 9.2], [3.1, 9.6], [3.2, 10]];
 // The networks are less sure about turned heads and answer closer to the middle. [degrees, shift, stretch] undoes that; first women, then men.
-export const EVEN = [[[5.3, 0, 1], [17.8, -0.088, 1.049], [31.6, -0.114, 1.146], [47.3, -0.227, 1.105], [68.1, -0.157, 1.312]],
+export const EVEN = [[[5.4, 0, 1], [17.8, -0.064, 1.04], [31.3, -0.071, 1.163], [46.2, -0.184, 1.157], [66.8, -0.101, 1.5]],
   [[5.3, 0, 1], [17.7, -0.042, 1.031], [31.7, -0.08, 1.089], [47.7, -0.261, 1.04], [68.5, -0.271, 1.166]]];
-// The usual closeness to the examples among everyday women and men and its spread (mid, sd), how small faces of women are stretched (the network for men reads small faces just as strongly), how the top end of the men is drawn in (from here, times this) so that good-looking men spread over 8 to 10 like good-looking women, the usual average of all parts and its spread (c0, c1; women, men), how much the parts count (parts), and how far parts and whole face go together (link).
-export const WHOLE = { mid: [0, 0], sd: [1.009, 1.048], small: [[30, 1.5], [45, 1.2], [60, 1.1], [80, 1.05], [110, 1.02], [150, 1]], top: [1.3, 0.8], c0: [0.002093, 0.02271], c1: [0.4341, 0.3784], parts: 0.333, link: 0.38 };
+// The usual closeness to the examples among everyday women and men and its spread (mid, sd), how small faces of women are stretched (the second network reads small faces just as strongly, so men need none), how the top end is drawn out or in (top: from here, times this; women, men) so that good-looking women and men both spread over 8 to 10, the usual average of all parts and its spread (c0, c1; women, men), how much the parts count (parts), and how far parts and whole face go together (link).
+export const WHOLE = { mid: [0.003448, 0], sd: [0.9491, 1.048], small: [[30, 1.28], [45, 1.12], [60, 1.06], [80, 1.03], [110, 1.01], [150, 1]], top: [[2.4, 1.35], [1.3, 0.8]], c0: [0.002093, 0.02271], c1: [0.4341, 0.3784], parts: 0.333, link: 0.38 };
 export const NORMS = {
   symmetry: { log: 1,
     w: { mid: [0.02056, 0.4325, 0.8276, 1.059, 1.309], sd: [0.3917, 0.3937, 0.3531, 0.3463, 0.2904], b: [-1, 0], q: [-3.696, -2.569, -1.32, -0.6751, -0.1512, 0.5564, 0.9835, 1.339, 1.716], r: 1.3 },
